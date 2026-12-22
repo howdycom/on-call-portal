@@ -165,7 +165,7 @@ test('the weekly message names the three people and the days somebody else cover
   const [first] = reminders(state, '2026-12-28', plainMention)
   assert.equal(
     first?.text,
-    'Hi! You are on call from Mon 28 Dec, 09:00 to Mon 4 Jan, 09:00, Buenos Aires time. Your backup is @C. If you cannot, hand it over in the IT portal.',
+    'Hi! You are on call from Mon 28 Dec, 09:00 to Mon 4 Jan, 09:00, Buenos Aires time. Your backup is @C. If you cannot, hand it over in the on-call portal.',
   )
   assert.equal(first?.at, Date.parse('2026-12-24T13:00:00Z'))
 })

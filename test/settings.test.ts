@@ -90,7 +90,7 @@ test('the file of PORTAL_CONFIG comes first, then the one of this folder, and th
   saved('portal.config.json', { ...example, company: 'Local' })
   assert.equal(loadSettings({}).company, 'Local')
   const file = saved('other.json', { ...example, company: 'Chosen' })
-  assert.equal(loadSettings({ PORTAL_CONFIG: file, K_SERVICE: 'it-portal' }).company, 'Chosen')
+  assert.equal(loadSettings({ PORTAL_CONFIG: file, K_SERVICE: 'on-call-portal' }).company, 'Chosen')
 })
 
 test('a file that is missing or broken stops the portal and says which one it is', () => {

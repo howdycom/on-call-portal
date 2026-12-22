@@ -10,9 +10,9 @@ members = [
 
 # The names of secrets that you create by hand, so that their values never go through Terraform.
 github_app_secrets = {
-  id          = "it-portal-github-app-id"
-  private_key = "it-portal-github-app-key"
+  id          = "on-call-portal-github-app-id"
+  private_key = "on-call-portal-github-app-key"
 }
-slack_token_secret = "it-portal-slack-token"
+slack_token_secret = "on-call-portal-slack-token"
 
 # domain = "oncall.example.com"

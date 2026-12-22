@@ -17,11 +17,11 @@ Create a [GitHub App](https://docs.github.com/en/apps/creating-github-apps) in y
 Store both values in Secret Manager. Terraform only needs their names, so the values never go through it.
 
 ```bash
-printf %s "123456" | gcloud secrets create it-portal-github-app-id --data-file=- --project=acme-tools
+printf %s "123456" | gcloud secrets create on-call-portal-github-app-id --data-file=- --project=acme-tools
 ```
 
 ```bash
-gcloud secrets create it-portal-github-app-key --data-file=the-key.pem --project=acme-tools
+gcloud secrets create on-call-portal-github-app-key --data-file=the-key.pem --project=acme-tools
 ```
 
 If you cannot create an App, a fine-grained token with the same permissions also works, with `github_token_secret`. Remember that it expires.
@@ -33,7 +33,7 @@ This is optional. Without it, the portal does not show alerts or send messages.
 Create an app in [api.slack.com/apps](https://api.slack.com/apps) from the manifest `slack-app.json`, and give it the icon in `assets`. Install it, invite it to your channels with `/invite`, copy its bot token, and store it:
 
 ```bash
-pbpaste | tr -d '\n' | gcloud secrets create it-portal-slack-token --data-file=- --project=acme-tools
+pbpaste | tr -d '\n' | gcloud secrets create on-call-portal-slack-token --data-file=- --project=acme-tools
 ```
 
 `pbpaste` is for a Mac. On Linux, use `xclip -o` or `wl-paste`.
@@ -52,7 +52,7 @@ Terraform writes down what it created in its state, and your configuration is pa
 terraform {
   backend "gcs" {
     bucket = "acme-terraform-state"
-    prefix = "it-portal"
+    prefix = "on-call-portal"
   }
 }
 ```
@@ -78,7 +78,7 @@ At the end it says the address. Open it as the `firstLead` of your configuration
 If you already have a schedule on your computer, copy it before you open the portal:
 
 ```bash
-gcloud storage cp data/on-call.json gs://acme-tools-it-portal/on-call.json --if-generation-match=0
+gcloud storage cp data/on-call.json gs://acme-tools-on-call-portal/on-call.json --if-generation-match=0
 ```
 
 ## An address of yours

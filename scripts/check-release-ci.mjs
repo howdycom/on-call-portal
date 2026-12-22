@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 const workflow = '.github/workflows/ci.yml'
 const gate = 'Unit coverage gate'
 
-/** The GitHub repository of an address of Git, as in "acme/it-portal". */
+/** The GitHub repository of an address of Git, as in "acme/on-call-portal". */
 export function repositoryOf(address) {
   const [, repository] = address.trim().match(/^(?:https:\/\/|ssh:\/\/git@|git@)github\.com[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/) ?? []
   if (!repository) throw new Error('The origin of this copy is not a GitHub repository.')

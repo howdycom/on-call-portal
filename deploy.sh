@@ -36,7 +36,7 @@ if ! gcloud artifacts repositories describe "$(value var.name)" --location="$(va
   tf apply -var-file="$VALUES" -var="image=$image" -target=google_artifact_registry_repository.images
 fi
 if ! gcloud artifacts docker images describe "$image" --project="$project" >/dev/null 2>&1; then
-  source=$(mktemp -d "${TMPDIR:-/tmp}/it-portal-deploy.XXXXXXXX")
+  source=$(mktemp -d "${TMPDIR:-/tmp}/on-call-portal-deploy.XXXXXXXX")
   trap 'rm -rf "$source"' EXIT
   git --no-replace-objects archive "$commit" | tar -xf - -C "$source"
   gcloud builds submit "$source" --tag="$image" --project="$project"

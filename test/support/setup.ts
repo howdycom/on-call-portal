@@ -11,7 +11,7 @@ vi.mock('node:child_process', () => ({ execFile: vi.fn() }))
  * schedule, use the sessions of this computer or write to Slack.
  */
 const before = process.cwd()
-const folder = mkdtempSync(path.join(tmpdir(), 'it-portal-'))
+const folder = mkdtempSync(path.join(tmpdir(), 'on-call-portal-'))
 process.chdir(folder)
 for (const name of Object.keys(process.env)) {
   if (/^(K_SERVICE|IAP_AUDIENCE|GITHUB_|ON_CALL_|PORTAL_|NEXT_RUNTIME)/.test(name)) delete process.env[name]

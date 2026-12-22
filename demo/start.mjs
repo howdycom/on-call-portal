@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { schedule } from './company.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
-const folder = mkdtempSync(path.join(tmpdir(), 'it-portal-demo-'))
+const folder = mkdtempSync(path.join(tmpdir(), 'on-call-portal-demo-'))
 const today = new Date()
 const monday = new Date(today.getTime() - ((today.getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10)
 mkdirSync(path.join(folder, 'data'))

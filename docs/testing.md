@@ -1,6 +1,6 @@
 # Testing and coverage
 
-IT Portal is one npm package. Vitest counts all executable application modules under `src/`, including modules tests never import. Statements, branches, functions, and lines must each reach 100%. There are no application coverage exclusions. Tests and build and enforcement tooling live outside the application source inventory. The suite runs as one job without shards.
+On-call Portal is one npm package. Vitest counts all executable application modules under `src/`, including modules tests never import. Statements, branches, functions, and lines must each reach 100%. There are no application coverage exclusions. Tests and build and enforcement tooling live outside the application source inventory. The suite runs as one job without shards.
 
 Run `nvm use`, `npm ci`, and `npm run test:coverage`. CI includes the coverage summary and uploads available reports on failed runs as well. Run `node scripts/check-test-mocks.mjs --base origin/main` to check the test-double inventory. When removing a legacy test double, regenerate the inventory with `node scripts/check-test-mocks.mjs --write-baseline` and inspect the diff for removals only. A new external boundary replacement should identify the provider and exercise the real first-party wrapper. Tests use synthetic fixtures and isolated storage.
 

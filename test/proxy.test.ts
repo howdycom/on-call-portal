@@ -17,7 +17,7 @@ test('on a computer, only that computer may read the portal', async () => {
 })
 
 test('hosted, only who Google signed in gets an answer', async () => {
-  vi.stubEnv('K_SERVICE', 'it-portal')
+  vi.stubEnv('K_SERVICE', 'on-call-portal')
   signedIn.mockResolvedValue('ana@acme.test')
   const answer = await ask('portal.test')
   assert.equal(answer.status, 200)

@@ -17,7 +17,7 @@ if (process.argv.includes('--require-full')) {
     const { covered, total, pct } = coverage[metric]
     return `| ${metric} | ${covered}/${total} | ${pct}% |`
   })
-  const summary = ['## IT Portal unit coverage', '', '| Metric | Covered | Coverage |', '| --- | --- | --- |', ...rows].join('\n')
+  const summary = ['## On-call Portal unit coverage', '', '| Metric | Covered | Coverage |', '| --- | --- | --- |', ...rows].join('\n')
   console.log(summary)
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n')
 }

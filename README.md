@@ -1,6 +1,6 @@
-# IT Portal
+# On-call Portal
 
-Production in one place: what is broken, who is on call, what is live, how healthy it is, and how long pull requests take.
+What whoever is on call needs, in one place: what is broken and what to do, who is on it, what is live, how healthy it is, and how long pull requests take.
 
 It is for teams with a few products and one on-call rotation. It reads GitHub, Google Cloud and Slack, and says in plain words what is happening and what to do. The only thing it saves is the on-call schedule.
 

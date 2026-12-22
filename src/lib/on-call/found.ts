@@ -87,7 +87,7 @@ export function foundText(
 ): string {
   const describe = ({ product, title, detail, url }: Finding) =>
     [productOf(product).name, `${url ? link(url, title) : escaped(title)}. ${escaped(detail)}`.trim()].join(': ')
-  const why = insteadOf ? [`${insteadOf} has no Slack ID in the IT portal, so this comes to you.`] : []
+  const why = insteadOf ? [`${insteadOf} has no Slack ID in the on-call portal, so this comes to you.`] : []
   const [first, ...others] = findings
   if (!first) return ''
   const help = portal(others.length === 0 ? `/on-call/guide?topic=${caseFor(first)}` : '/on-call')
@@ -95,7 +95,7 @@ export function foundText(
     others.length === 0
       ? [`New problem in ${describe(first)}`]
       : [
-          `The IT portal found ${findings.length} new problems.`,
+          `The on-call portal found ${findings.length} new problems.`,
           ...findings.slice(0, LISTED).map((finding) => `• ${describe(finding)}`),
           ...(findings.length > LISTED ? [`And ${findings.length - LISTED} more.`] : []),
         ]

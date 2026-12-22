@@ -1,4 +1,4 @@
-# IT Portal agent guidance
+# On-call Portal agent guidance
 
 - Work on a named branch. Install the repository Git hooks with `git config core.hooksPath .githooks` and use the Node version in `.nvmrc`.
 - Add or update tests with every code change. Cover each security failure path, including missing, invalid, and unauthorized input where applicable.

@@ -7,7 +7,7 @@ import { PRODUCTS } from '../lib/config.ts'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: { default: 'IT Portal', template: '%s · IT Portal' },
+  title: { default: 'On-call Portal', template: '%s · On-call Portal' },
   icons: { icon: '/favicon.svg' },
   robots: { index: false, follow: false },
 }
@@ -28,7 +28,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <div className="header-inner">
             <Link href="/" className="brand">
               <img src="/favicon.svg" alt="" width={24} height={24} />
-              <span>IT Portal</span>
+              <span>On-call Portal</span>
             </Link>
             <Suspense>
               <Nav />

@@ -57,7 +57,7 @@ test('without a session, the portal says how to start one and tries again the ne
 })
 
 test('hosted, Google Cloud gives the portal its own access', async () => {
-  vi.stubEnv('K_SERVICE', 'it-portal')
+  vi.stubEnv('K_SERVICE', 'on-call-portal')
   let status = 200
   const web = answerWeb((url, init) => {
     assert.equal(url.host, 'metadata.google.internal')
@@ -74,12 +74,12 @@ test('hosted, Google Cloud gives the portal its own access', async () => {
 })
 
 test('a GitHub token of its own is used when there is no App', async () => {
-  vi.stubEnv('K_SERVICE', 'it-portal')
+  vi.stubEnv('K_SERVICE', 'on-call-portal')
   vi.stubEnv('GITHUB_TOKEN', 'own')
   assert.equal(await tokens.githubToken(), 'own')
 })
 
 test('hosted, the portal never falls back to the session of a person', async () => {
-  vi.stubEnv('K_SERVICE', 'it-portal')
+  vi.stubEnv('K_SERVICE', 'on-call-portal')
   await assert.rejects(tokens.githubToken(), /The portal has no GitHub App or token to read with/)
 })

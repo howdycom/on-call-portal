@@ -21,7 +21,7 @@ test('without a session nobody is recognized, not even a person without an email
 })
 
 test('hosted, the person is who Google signed in, in the team or not', async () => {
-  vi.stubEnv('K_SERVICE', 'it-portal')
+  vi.stubEnv('K_SERVICE', 'on-call-portal')
   mocks.signedInEmail.mockResolvedValue('ana@acme.test')
   assert.equal((await whoAmI(team())).person?.id, 'ana')
   assert.deepEqual(mocks.signedInEmail.mock.calls, [['the headers']])

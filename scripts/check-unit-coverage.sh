@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-snapshot=$(mktemp -d "${TMPDIR:-/tmp}/it-portal-check.XXXXXXXX")
+snapshot=$(mktemp -d "${TMPDIR:-/tmp}/on-call-portal-check.XXXXXXXX")
 trap 'rm -rf "$snapshot"' EXIT
 case "${1:-}" in
   index)

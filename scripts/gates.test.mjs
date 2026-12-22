@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { repositoryOf, verifyReleaseCI } from './check-release-ci.mjs'
 import { compare } from './check-test-mocks.mjs'
 
-const repository = 'acme/it-portal'
+const repository = 'acme/on-call-portal'
 const sha = 'a'.repeat(40)
 const otherSha = 'b'.repeat(40)
 const trustedRun = {
@@ -41,7 +41,7 @@ test('release rejects absent, wrong-SHA, untrusted, stale, or failed CI', () => 
     { runs: [] },
     { runs: [{ ...trustedRun, head_sha: otherSha }] },
     { runs: [{ ...trustedRun, event: 'pull_request' }] },
-    { runs: [{ ...trustedRun, head_repository: { full_name: 'fork/it-portal' } }] },
+    { runs: [{ ...trustedRun, head_repository: { full_name: 'fork/on-call-portal' } }] },
     { runs: [trustedRun, { ...trustedRun, run_number: 18, conclusion: 'failure' }] },
     { main: otherSha },
   ]) {
@@ -57,14 +57,14 @@ test('an old workflow run or incomplete gate cannot authorize release', () => {
 
 test('the repository comes from the origin, and only from GitHub', () => {
   for (const address of [
-    'git@github.com:acme/it-portal.git\n',
-    'https://github.com/acme/it-portal',
-    'https://github.com/acme/it-portal.git',
-    'ssh://git@github.com/acme/it-portal.git',
+    'git@github.com:acme/on-call-portal.git\n',
+    'https://github.com/acme/on-call-portal',
+    'https://github.com/acme/on-call-portal.git',
+    'ssh://git@github.com/acme/on-call-portal.git',
   ]) {
     assert.equal(repositoryOf(address), repository)
   }
-  for (const address of ['', 'https://github.com.example.com/acme/it-portal', 'git@gitlab.com:acme/it-portal.git', '/tmp/it-portal']) {
+  for (const address of ['', 'https://github.com.example.com/acme/on-call-portal', 'git@gitlab.com:acme/on-call-portal.git', '/tmp/on-call-portal']) {
     assert.throws(() => repositoryOf(address), /not a GitHub repository/)
   }
 })

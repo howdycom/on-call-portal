@@ -1,7 +1,7 @@
 {
   "display_information": {
     "name": "On call",
-    "description": "Shows in the IT portal who is on each alert, and tells who is on call about new messages."
+    "description": "Shows in the on-call portal who is on each alert, and tells who is on call about new messages."
   },
   "features": {
     "app_home": { "home_tab_enabled": false, "messages_tab_enabled": true, "messages_tab_read_only_enabled": true },

@@ -53,7 +53,7 @@ export const plainLink: SlackLink = (_url, label) => label
 export function noticeText(notices: Notice[], link: SlackLink, insteadOf?: string): string {
   const [first, ...others] = [...notices].sort((a, b) => a.at - b.at)
   if (!first) return ''
-  const why = insteadOf ? [`${insteadOf} is on call but has no Slack ID in the IT portal, so this comes to you.`] : []
+  const why = insteadOf ? [`${insteadOf} is on call but has no Slack ID in the on-call portal, so this comes to you.`] : []
   if (others.length === 0) {
     const what = first.title ? `New alert in ${first.channel}: ${link(first.url, first.title)}` : ''
     return [

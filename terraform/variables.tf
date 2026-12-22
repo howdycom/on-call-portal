@@ -12,7 +12,7 @@ variable "region" {
 variable "name" {
   description = "The name of the service, its account and its image repository."
   type        = string
-  default     = "it-portal"
+  default     = "on-call-portal"
 }
 
 variable "image" {

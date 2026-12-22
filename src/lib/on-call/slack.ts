@@ -60,7 +60,7 @@ export function reminders(state: OnCallState, monday: Day, mention: Mention): Sl
       const text = [
         `Hi! You are ${DOING[slot]} from ${dayLabel(from)}, ${HANDOVER_LABEL} to ${dayLabel(addDays(to, 1))}, ${HANDOVER_LABEL}, ${TIME_ZONE_LABEL}.`,
         backup ? `Your backup is ${mention(backup)}.` : '',
-        'If you cannot, hand it over in the IT portal.',
+        'If you cannot, hand it over in the on-call portal.',
       ]
       return [
         {

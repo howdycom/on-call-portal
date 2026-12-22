@@ -8,7 +8,7 @@ import { appProof, githubToken } from '../src/lib/tokens.ts'
 import { answerWeb } from './support/web.ts'
 
 const NOW = Date.parse('2026-12-22T14:00:00Z')
-const AUDIENCE = '/projects/1/locations/us-central1/services/it-portal'
+const AUDIENCE = '/projects/1/locations/us-central1/services/on-call-portal'
 const google = generateKeyPairSync('ec', { namedCurve: 'P-256' })
 const stranger = generateKeyPairSync('ec', { namedCurve: 'P-256' })
 const KEYS: SigningKey[] = [{ ...google.publicKey.export({ format: 'jwk' }), kid: 'k1' }]
@@ -30,7 +30,7 @@ test('only a proof signed by Google, for this portal and in time, says who it is
   const who = (text: string) => emailOf(text, KEYS, AUDIENCE, NOW)
   assert.equal(who(proof(claims())), 'lead@example.com')
   assert.equal(who(proof(claims(), undefined, stranger.privateKey)), null)
-  assert.equal(who(proof(claims({ aud: AUDIENCE.replace('it-portal', 'other') }))), null)
+  assert.equal(who(proof(claims({ aud: AUDIENCE.replace('on-call-portal', 'other') }))), null)
   assert.equal(who(proof(claims({ iss: 'https://example.com' }))), null)
   assert.equal(who(proof(claims({ exp: NOW / 1000 - 60 }))), null)
   assert.equal(who(proof(claims({ iat: NOW / 1000 + 60 }))), null)

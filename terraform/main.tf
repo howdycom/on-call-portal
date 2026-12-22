@@ -67,7 +67,7 @@ resource "google_artifact_registry_repository" "images" {
 
 resource "google_service_account" "portal" {
   account_id   = var.name
-  display_name = "IT portal"
+  display_name = "On-call portal"
 }
 
 resource "google_project_iam_member" "reads" {

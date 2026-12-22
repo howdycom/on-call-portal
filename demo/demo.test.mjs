@@ -8,7 +8,7 @@ import { install, worldAt } from './network.mjs'
 
 // The real sources read the made-up company, from an empty folder, so a new request that the demo cannot answer fails here.
 const before = process.cwd()
-const folder = mkdtempSync(path.join(tmpdir(), 'it-portal-demo-test-'))
+const folder = mkdtempSync(path.join(tmpdir(), 'on-call-portal-demo-test-'))
 for (const name of ['K_SERVICE', 'GITHUB_APP_ID', 'GITHUB_APP_PRIVATE_KEY']) delete process.env[name]
 process.env.PORTAL_CONFIG = path.resolve(import.meta.dirname, '../config/example.json')
 process.env.GITHUB_TOKEN = 'demo'
@@ -22,7 +22,7 @@ after(() => {
 const { PRODUCTS } = await import('../src/lib/config.ts')
 const github = await import('../src/lib/sources/github.ts')
 const google = await import('../src/lib/sources/gcp.ts')
-const { loadStage } = await import('../src/lib/sources/stages.ts')
+const { decisionTime, loadStage } = await import('../src/lib/sources/stages.ts')
 const { lookUpPull } = await import('../src/lib/sources/pull-lookup.ts')
 const { loadAlerts } = await import('../src/lib/sources/slack.ts')
 const { googleAccount } = await import('../src/lib/tokens.ts')
@@ -44,6 +44,15 @@ test('every product has releases, open and merged pull requests, and a stage', a
     assert.equal(answer.state, 'live', id)
   }
   assert.deepEqual(stages, { shop: 'Needs approval', studio: 'Go / No-Go open', finder: 'Nothing in progress' })
+})
+
+test('the announced release is open at any minute of the hour', async () => {
+  for (let minute = 0; minute < 60; minute += 1) {
+    const now = Date.UTC(2026, 11, 22, 21, minute)
+    const answer = worldAt(now)('https://api.github.com/repos/acme/studio/actions/workflows/production-release.yml/runs?per_page=5')
+    const [announced] = (await answer.json()).workflow_runs
+    assert.ok(now < Date.parse(decisionTime(announced.created_at, 2)), `at minute ${minute}`)
+  }
 })
 
 test('one task fails, one service returns errors and the rest is well', async () => {

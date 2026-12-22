@@ -238,14 +238,14 @@ test('one problem says what it is, where to look and what to do', () => {
       slackLink,
       noPortal,
     ),
-    'New problem in Finder: x &lt; y. a &amp; b\nName a has no Slack ID in the IT portal, so this comes to you.',
+    'New problem in Finder: x &lt; y. a &amp; b\nName a has no Slack ID in the on-call portal, so this comes to you.',
   )
   assert.equal(foundText({ findings: [] }, slackLink, portal), '')
 })
 
 test('several problems go in one list', () => {
   assert.deepEqual(foundText({ findings: [finding(), release] }, plainLink, noPortal).split('\n'), [
-    'The IT portal found 2 new problems.',
+    'The on-call portal found 2 new problems.',
     '• Finder: cv-worker keeps failing. Its last 4 runs failed.',
     '• Shop: The last production release failed. Its last 4 runs failed.',
   ])
@@ -254,7 +254,7 @@ test('several problems go in one list', () => {
     plainLink,
     portal,
   ).split('\n')
-  assert.equal(lines[0], 'The IT portal found 12 new problems.')
+  assert.equal(lines[0], 'The on-call portal found 12 new problems.')
   assert.deepEqual(
     [lines[1], lines[10], lines[11], lines[12]],
     ['• Finder: T1. D.', '• Finder: T10. D.', 'And 2 more.', 'What to do'],

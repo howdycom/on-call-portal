@@ -151,8 +151,9 @@ export function company(now) {
       head_sha: release.target_commitish,
     }),
   )
-  // Studio said an hour ago what is about to go out, and nobody objected yet.
-  const announcedAt = now - 65 * MINUTE
+  // Studio said what is about to go out, and nobody objected yet. The decision is on the hour, so an earlier announcement
+  // would be over in the first minutes of each hour.
+  const announcedAt = now - 25 * MINUTE
   const announced = runOf('acme/studio', 610_000, {
     event: 'schedule',
     created_at: iso(announcedAt),
