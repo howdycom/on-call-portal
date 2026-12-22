@@ -1,0 +1,470 @@
+// A made-up company, Acme, in the words of GitHub, Google Cloud and Slack. It is the one of config/example.json. Everything is
+// worked out from the time at which the demo starts, so it always looks like today.
+import { createHash } from 'node:crypto'
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+const HISTORY_DAYS = 42
+
+const iso = (time) => new Date(time).toISOString()
+/** A number from 0 to 1 that is always the same for the same words, so that a chart does not change on every refresh. */
+const chance = (...words) => createHash('sha256').update(words.join(' ')).digest().readUInt32BE(0) / 2 ** 32
+const pick = (list, ...words) => list[Math.floor(chance(...words) * list.length)]
+
+const PEOPLE = ['ada', 'grace', 'linus', 'margaret', 'dennis']
+const SLACK = { ada: 'UADA00001', grace: 'UGRACE001', linus: 'ULINUS001', margaret: 'UMARGAR01' }
+const TITLES = {
+  'acme/shop': [
+    'Show the delivery date in the cart',
+    'Keep the discount when a product changes size',
+    'Send the invoice again from the order page',
+    'Load the product photos faster',
+    'Let support cancel part of an order',
+    'Remember the last address at checkout',
+    'Fix the tax of gift cards',
+    'Search orders by phone number',
+  ],
+  'acme/studio': [
+    'Export videos in the background',
+    'Add captions in Portuguese',
+    'Undo more than one change',
+    'Warn before a project is deleted',
+    'Share a project with a link',
+    'Fix the sound of long videos',
+    'Choose the cover of a video',
+    'Show how much space is left',
+  ],
+  'acme/finder': [
+    'Rank new products higher',
+    'Understand searches with typos',
+    'Hide products without stock',
+    'Update the index after each price change',
+    'Explain why there are no results',
+    'Search by color',
+  ],
+}
+
+/** A zip with one file and no compression, which is how GitHub hands over what a run saved. */
+export function zipOf(name, text) {
+  const content = Buffer.from(text)
+  const title = Buffer.from(name)
+  const header = Buffer.alloc(30)
+  header.writeUInt32LE(0x04034b50, 0)
+  header.writeUInt32LE(content.length, 18)
+  header.writeUInt32LE(content.length, 22)
+  header.writeUInt16LE(title.length, 26)
+  const directory = Buffer.alloc(46)
+  directory.writeUInt32LE(0x02014b50, 0)
+  directory.writeUInt32LE(content.length, 20)
+  directory.writeUInt32LE(content.length, 24)
+  directory.writeUInt16LE(title.length, 28)
+  return Buffer.concat([header, title, content, directory, title])
+}
+
+/** Every change of a product in the last weeks, with the newest first. Fewer are merged at the weekend. */
+function changesOf(repo, now, perDay) {
+  const changes = []
+  for (let day = 0; day < HISTORY_DAYS; day++) {
+    const weekend = [0, 6].includes(new Date(now - day * DAY).getUTCDay())
+    const count = Math.round(perDay * (weekend ? 0.2 : 0.7 + chance(repo, day, 'count') * 0.6))
+    for (let index = 0; index < count; index++) {
+      const mergedAt = now - day * DAY - (0.3 + index + chance(repo, day, index, 'merged') * 0.6) * (10 / Math.max(count, 1)) * HOUR
+      const wait = (1 + chance(repo, day, index, 'wait') ** 3 * 60) * HOUR
+      changes.push({ mergedAt, readyAt: mergedAt - wait, approvedAt: mergedAt - wait * (0.1 + chance(repo, day, index, 'ok') * 0.5) })
+    }
+  }
+  return changes
+    .sort((a, b) => b.mergedAt - a.mergedAt)
+    .map((change, index, all) => ({
+      ...change,
+      number: 1200 + all.length - index,
+      sha: createHash('sha1').update(`${repo} ${index} ${change.mergedAt}`).digest('hex'),
+      title: TITLES[repo][index % TITLES[repo].length],
+      author: pick(PEOPLE, repo, index, 'author'),
+    }))
+}
+
+const runOf = (repo, id, over) => ({
+  id,
+  event: 'push',
+  status: 'completed',
+  conclusion: 'success',
+  html_url: `https://github.com/${repo}/actions/runs/${id}`,
+  display_title: 'Release',
+  actor: { login: 'acme-release-bot' },
+  ...over,
+})
+
+/** The newest change that was already merged at a moment. */
+const changeAt = (changes, time) => changes.find((change) => change.mergedAt <= time) ?? changes.at(-1)
+
+/** Two releases each working day, at the times of config/example.json. */
+function windowTimes(now) {
+  const midnight = Math.floor(now / DAY) * DAY
+  return Array.from({ length: HISTORY_DAYS }, (_, day) => midnight - day * DAY)
+    .filter((day) => ![0, 6].includes(new Date(day).getUTCDay()))
+    .flatMap((day) => (new Date(day).getUTCDay() === 5 ? [day + 11 * HOUR] : [day + 19 * HOUR, day + 11 * HOUR]))
+    .filter((time) => time < now - 4 * HOUR)
+}
+
+export function company(now) {
+  const changes = {
+    'acme/shop': changesOf('acme/shop', now, 9),
+    'acme/studio': changesOf('acme/studio', now, 6),
+    'acme/finder': changesOf('acme/finder', now, 3),
+  }
+  const shaTimes = new Map(Object.values(changes).flatMap((list) => list.map((change) => [change.sha, change.mergedAt])))
+  const tagTimes = new Map()
+  const windows = windowTimes(now)
+
+  const shopDeploys = windows.map((time, index) => {
+    const failed = index % 17 === 5
+    const startedAt = time + (40 + chance('shop', time) * 90) * MINUTE
+    return runOf('acme/shop', 700_000 - index, {
+      created_at: iso(startedAt),
+      updated_at: iso(startedAt + (14 + chance('shop', time, 'long') * 8) * MINUTE),
+      head_sha: changeAt(changes['acme/shop'], time).sha,
+      conclusion: failed ? 'failure' : 'success',
+    })
+  })
+
+  const studioReleases = windows.map((time, index) => {
+    const publishedAt = time + (150 + chance('studio', time) * 20) * MINUTE
+    const { sha } = changeAt(changes['acme/studio'], time)
+    const tag = `v${iso(time).slice(0, 10).replaceAll('-', '.')}-${new Date(time).getUTCHours() < 15 ? 1 : 2}`
+    tagTimes.set(tag, shaTimes.get(sha))
+    return {
+      id: 500_000 - index,
+      tag_name: tag,
+      target_commitish: sha,
+      created_at: iso(time),
+      published_at: iso(publishedAt),
+      html_url: `https://github.com/acme/studio/releases/tag/${tag}`,
+    }
+  })
+  const studioDeploys = studioReleases.map((release, index) =>
+    runOf('acme/studio', 600_000 - index, {
+      event: 'workflow_dispatch',
+      created_at: iso(Date.parse(release.published_at) - (17 + chance('studio', index, 'long') * 9) * MINUTE),
+      updated_at: iso(Date.parse(release.published_at) - MINUTE),
+      head_sha: release.target_commitish,
+    }),
+  )
+  // Studio said an hour ago what is about to go out, and nobody objected yet.
+  const announcedAt = now - 65 * MINUTE
+  const announced = runOf('acme/studio', 610_000, {
+    event: 'schedule',
+    created_at: iso(announcedAt),
+    updated_at: iso(announcedAt + 3 * MINUTE),
+    head_sha: changes['acme/studio'][0].sha,
+  })
+  const failedGate = runOf('acme/studio', 609_000, {
+    event: 'schedule',
+    created_at: iso(now - 9 * DAY),
+    updated_at: iso(now - 9 * DAY + 6 * MINUTE),
+    head_sha: changeAt(changes['acme/studio'], now - 9 * DAY).sha,
+    conclusion: 'failure',
+  })
+
+  const finderDeploys = changes['acme/finder'].map((change, index) =>
+    runOf('acme/finder', 800_000 - index, {
+      created_at: iso(change.mergedAt + MINUTE),
+      updated_at: iso(change.mergedAt + (12 + chance('finder', index) * 6) * MINUTE),
+      head_sha: change.sha,
+      actor: { login: change.author },
+      conclusion: index % 13 === 4 ? 'failure' : 'success',
+    }),
+  )
+
+  const release = {
+    number: 4821,
+    url: 'https://github.com/acme/shop/pull/4821',
+    createdAt: iso(now - 95 * MINUTE),
+    headRefOid: changes['acme/shop'][0].sha,
+    mergeable: 'MERGEABLE',
+    reviewDecision: 'REVIEW_REQUIRED',
+  }
+
+  const pullNode = (repo, change) => ({
+    number: change.number,
+    title: change.title,
+    url: `https://github.com/${repo}/pull/${change.number}`,
+    createdAt: iso(change.readyAt - 2 * HOUR),
+    mergedAt: change.mergedAt ? iso(change.mergedAt) : null,
+    closedAt: change.mergedAt ? iso(change.mergedAt) : null,
+    author: { login: change.author, __typename: 'User' },
+    timelineItems: { nodes: [{ createdAt: iso(change.readyAt) }] },
+    reviews: { nodes: change.mergedAt ? [{ createdAt: iso(change.approvedAt), author: { __typename: 'User' } }] : [] },
+    baseRefName: { 'acme/shop': 'develop', 'acme/studio': 'main', 'acme/finder': 'staging' }[repo],
+    isDraft: false,
+    mergeCommit: change.sha ? { oid: change.sha } : null,
+    reviewDecision: change.reviewDecision ?? 'APPROVED',
+    mergeable: change.mergeable ?? 'MERGEABLE',
+    commits: { nodes: [{ commit: { statusCheckRollup: { state: change.checks ?? 'SUCCESS' } } }] },
+  })
+  const openChanges = Object.fromEntries(
+    Object.keys(changes).map((repo) => [
+      repo,
+      Array.from({ length: { 'acme/shop': 14, 'acme/studio': 9, 'acme/finder': 5 }[repo] }, (_, index) => ({
+        number: 1700 + index * 3,
+        title: TITLES[repo][(index * 3 + 1) % TITLES[repo].length],
+        author: pick(PEOPLE, repo, index, 'open'),
+        readyAt: now - (2 + chance(repo, index, 'age') ** 3 * 400) * HOUR,
+        reviewDecision: pick(['APPROVED', 'REVIEW_REQUIRED', 'REVIEW_REQUIRED', 'CHANGES_REQUESTED'], repo, index, 'review'),
+        mergeable: index % 6 === 5 ? 'CONFLICTING' : 'MERGEABLE',
+        checks: index % 7 === 3 ? 'FAILURE' : 'SUCCESS',
+      })),
+    ]),
+  )
+
+  function search(q) {
+    const repo = q.match(/repo:(\S+)/)[1]
+    const [, from, to] = q.match(/(?:merged|created):(?:>=)?([^.\s<]+)?(?:\.\.)?(?:<=)?(\S+)?/)
+    const start = from ? Date.parse(from) : 0
+    const end = to ? Date.parse(to) + 999 : Infinity
+    const within = (time) => time >= start && time <= end
+    const found = q.includes('is:merged')
+      ? changes[repo].filter((change) => within(change.mergedAt))
+      : openChanges[repo].filter((change) => within(change.readyAt - 2 * HOUR))
+    return { pageInfo: { hasNextPage: false, endCursor: null }, nodes: found.map((change) => pullNode(repo, change)) }
+  }
+
+  function graphql({ query, variables }) {
+    if (query.includes('issueOrPullRequest')) {
+      const repo = `${variables.owner}/${variables.name}`
+      const change = [...changes[repo], ...openChanges[repo]].find((item) => item.number === variables.number)
+      return { repository: { issueOrPullRequest: change ? pullNode(repo, change) : null } }
+    }
+    if (query.includes('pullRequests(states:OPEN')) return { repository: { pullRequests: { nodes: [release] } }, search: { nodes: [] } }
+    if (query.includes('contexts(')) {
+      const nodes = Array.from({ length: 24 }, (_, index) => ({
+        __typename: 'CheckRun',
+        databaseId: index + 1,
+        name: `Check ${index + 1}`,
+        status: 'COMPLETED',
+        conclusion: 'SUCCESS',
+        isRequired: true,
+      }))
+      const contexts = { pageInfo: { hasNextPage: false, endCursor: null }, nodes }
+      return { repository: { pullRequest: { commits: { nodes: [{ commit: { statusCheckRollup: { contexts } } }] } } } }
+    }
+    return { search: search(variables.q) }
+  }
+
+  const runs = {
+    'deploy.yml': shopDeploys,
+    'open-release.yml': [runOf('acme/shop', 710_000, { created_at: release.createdAt, updated_at: release.createdAt, head_sha: release.headRefOid })],
+    'production-release.yml': [announced, failedGate],
+    'deploy-production.yml': studioDeploys,
+    'deploy-on-merge.yml': finderDeploys,
+  }
+
+  function compare(repo, from, to) {
+    const list = changes[repo]
+    const since = shaTimes.get(from) ?? tagTimes.get(from) ?? 0
+    const until = shaTimes.get(to) ?? now
+    const between = list.filter((change) => change.mergedAt > since && change.mergedAt <= until)
+    return {
+      status: until === since ? 'identical' : until > since ? 'ahead' : 'behind',
+      html_url: `https://github.com/${repo}/compare/${from}...${to}`,
+      ahead_by: between.length,
+      commits: between.toReversed().map((change) => ({
+        sha: change.sha,
+        html_url: `https://github.com/${repo}/commit/${change.sha}`,
+        parents: [{}],
+        author: { login: change.author },
+        commit: { message: `${change.title} (#${change.number})`, author: { name: change.author }, committer: { date: iso(change.mergedAt) } },
+      })),
+    }
+  }
+
+  function github(path, query, body) {
+    if (path === '/graphql') return { data: graphql(body) }
+    const [, repo, rest] = path.match(/^\/repos\/([^/]+\/[^/]+)\/(.+)$/) ?? []
+    if (!repo) return null
+    const [, file] = rest.match(/^actions\/workflows\/([^/]+)\/runs$/) ?? []
+    if (file) {
+      const event = query.get('event')
+      const found = runs[file].filter((run) => !event || run.event === event)
+      return { workflow_runs: found.slice(0, Number(query.get('per_page'))) }
+    }
+    const [, from, to] = rest.match(/^compare\/(.+?)\.\.\.(.+)$/) ?? []
+    if (from) return compare(repo, from, to)
+    if (rest === 'pulls') return [{ number: release.number, html_url: release.url }]
+    if (rest === 'releases') return studioReleases.slice(0, Number(query.get('per_page')))
+    if (rest === 'actions/artifacts') return { artifacts: [] }
+    if (rest === 'actions/artifacts/1/zip') {
+      const record = { sha: announced.head_sha, channel: 'C0000000005', thread_ts: `${Math.floor(announcedAt / 1000)}.000100` }
+      return zipOf('state.json', JSON.stringify(record))
+    }
+    const [, run, what] = rest.match(/^actions\/runs\/(\d+)\/(\w+)$/) ?? []
+    if (what === 'artifacts') {
+      const state = { id: 1, name: 'production-release-state', created_at: announced.updated_at, expired: false }
+      return { artifacts: Number(run) === announced.id ? [state] : [] }
+    }
+    if (what === 'jobs') {
+      const steps = [{ name: 'Wait for the service to answer', status: 'completed', conclusion: 'failure' }]
+      return { jobs: [{ id: Number(run), name: 'Deploy', status: 'completed', conclusion: 'failure', steps }] }
+    }
+    if (rest.endsWith('/annotations')) {
+      return [{ annotation_level: 'failure', message: 'The new version did not answer in 5 minutes, so the one before it was kept.' }]
+    }
+    if (rest.endsWith('/status')) return { statuses: [] }
+    return null
+  }
+
+  const services = {
+    'acme-studio': ['studio-web', 'studio-captions', 'studio-export-render'],
+    'acme-finder': ['finder-web', 'finder-api'],
+  }
+  const requests = { 'studio-web': 5200, 'studio-captions': 310, 'studio-export-render': 140, 'finder-web': 1900, 'finder-api': 7400 }
+  /** Each task with how often it runs, in minutes, and how many of its last runs failed. */
+  const tasks = {
+    'acme-studio': [
+      { name: 'studio-export-license', every: 60, schedule: '0 * * * *', failing: 4 },
+      { name: 'studio-thumbnails', every: 30, schedule: '*/30 * * * *', failing: 0 },
+    ],
+    'acme-finder': [{ name: 'finder-index-freshness', every: 15, schedule: '*/15 * * * *', failing: 0 }],
+  }
+  const databases = {
+    'acme-shop': [
+      { name: 'shop-mysql', version: 'MYSQL_8_4', cpu: 0.34, disk: 0.61 },
+      { name: 'shop-mysql-replica', version: 'MYSQL_8_4', cpu: 0.12, disk: 0.61 },
+    ],
+    'acme-studio': [{ name: 'studio-postgres-production', version: 'POSTGRES_17', cpu: 0.22, disk: 0.48 }],
+    'acme-finder': [{ name: 'finder-postgres-production', version: 'POSTGRES_17', cpu: 0.41, disk: 0.35 }],
+  }
+  const production = (name) => `${name}-production`
+
+  function requestSeries(project, params) {
+    const start = Date.parse(params.get('interval.startTime'))
+    return services[project].flatMap((name) => {
+      const hourly = (share, kind) =>
+        Array.from({ length: 24 }, (_, hour) => {
+          const end = start + (hour + 1) * HOUR
+          const daylight = 0.35 + 0.65 * Math.max(0, Math.sin(((new Date(end).getUTCHours() - 9) / 14) * Math.PI))
+          const value = Math.round((requests[name] * daylight * share * (0.8 + chance(name, kind, Math.floor(end / HOUR)) * 0.4)) / 4)
+          return { interval: { endTime: iso(end) }, value: { int64Value: String(value) } }
+        })
+      const series = (kind, share) => ({
+        resource: { labels: { service_name: production(name) } },
+        metric: { labels: { response_code_class: kind } },
+        points: hourly(share, kind),
+      })
+      return name === 'studio-captions' ? [series('2xx', 0.98), series('5xx', 0.02)] : [series('2xx', 1)]
+    })
+  }
+
+  const lastRun = ({ every }) => Math.floor(now / (every * MINUTE)) * every * MINUTE
+
+  function google(host, path, query) {
+    const project = path.match(/\/projects\/([^/]+)/)?.[1]
+    const place = `projects/${project}/locations/us-central1`
+    if (host === 'monitoring.googleapis.com') {
+      const filter = query.get('filter')
+      if (filter.includes('run.googleapis.com')) return { timeSeries: requestSeries(project, query) }
+      const kind = filter.includes('/cpu/') ? 'cpu' : 'disk'
+      return {
+        timeSeries: databases[project].map((database) => ({
+          resource: { labels: { database_id: `${project}:${database.name}` } },
+          metric: {},
+          points: [{ interval: { endTime: iso(now) }, value: { doubleValue: database[kind] } }],
+        })),
+      }
+    }
+    if (host === 'sqladmin.googleapis.com') {
+      return { items: databases[project].map(({ name, version }) => ({ name, state: 'RUNNABLE', databaseVersion: version })) }
+    }
+    if (host === 'cloudscheduler.googleapis.com') {
+      return {
+        jobs: tasks[project].map((task) => ({
+          name: `${place}/jobs/${production(task.name)}`,
+          schedule: task.schedule,
+          timeZone: 'Etc/UTC',
+          state: 'ENABLED',
+          lastAttemptTime: iso(lastRun(task)),
+          httpTarget: { uri: `https://run.googleapis.com/v2/${place}/jobs/${production(task.name)}:run` },
+        })),
+      }
+    }
+    if (path.endsWith('/services')) {
+      return {
+        services: services[project].map((name) => ({
+          name: `${place}/services/${production(name)}`,
+          updateTime: iso(now - (5 + chance(name, 'updated') * 40) * HOUR),
+          terminalCondition: { state: 'CONDITION_SUCCEEDED' },
+        })),
+      }
+    }
+    if (path.endsWith('/jobs')) {
+      return {
+        jobs: tasks[project].map((task) => ({
+          name: `${place}/jobs/${production(task.name)}`,
+          latestCreatedExecution: {
+            createTime: iso(lastRun(task)),
+            completionStatus: task.failing > 0 ? 'EXECUTION_FAILED' : 'EXECUTION_SUCCEEDED',
+          },
+        })),
+      }
+    }
+    const task = tasks[project]?.find(({ name }) => path.endsWith(`/jobs/${production(name)}/executions`))
+    if (!task) return null
+    return {
+      executions: Array.from({ length: 40 }, (_, index) => {
+        const time = lastRun(task) - index * task.every * MINUTE
+        const result = index < task.failing ? { failedCount: 1 } : { succeededCount: 1 }
+        return { createTime: iso(time), completionTime: iso(time + 40_000), ...result }
+      }),
+    }
+  }
+
+  const alert = (minutes, text, over = {}) => ({
+    ts: `${Math.floor((now - minutes * MINUTE) / 1000)}.000200`,
+    type: 'message',
+    bot_id: 'B0000000001',
+    text,
+    ...over,
+  })
+  const reacted = (name, who) => ({ reactions: [{ name, count: 1, users: [SLACK[who]] }] })
+  const messages = {
+    C0000000001: [],
+    C0000000002: [
+      alert(24, '<https://acme.sentry.io/issues/5501|TypeError>\n```The cart could not be saved because the address is empty```'),
+      alert(
+        190,
+        '<https://app.datadoghq.com/monitors/8801|Triggered: [Shop] Payments take longer than 5 seconds>',
+        { ...reacted('eyes', 'ada'), reply_count: 3 },
+      ),
+      alert(26 * 60, '<https://acme.sentry.io/issues/5498|RangeError>\n```The invoice has no lines```', {
+        ...reacted('white_check_mark', 'grace'),
+        reply_count: 5,
+      }),
+    ],
+    C0000000003: [
+      alert(205, '<https://app.datadoghq.com/monitors/8802|Triggered: [Studio] studio-export-license keeps failing>', {
+        ...reacted('eyes', 'ada'),
+        reply_count: 2,
+      }),
+    ],
+    C0000000004: [],
+  }
+
+  return { github, google, messages }
+}
+
+/** The team of the demo, with the turns of the coming weeks already confirmed. */
+export function schedule(monday) {
+  const person = (id, name, lead = false) => ({ id, name, slackId: SLACK[id], email: `${id}@example.com`, lead })
+  return {
+    version: 1,
+    people: [person('ada', 'Ada Reyes', true), person('grace', 'Grace Lin'), person('linus', 'Linus Berg'), person('margaret', 'Margaret Cole')],
+    rotations: [{ from: monday, onCall: ['ada', 'grace', 'linus', 'margaret'], releases: ['linus', 'margaret', 'ada', 'grace'] }],
+    confirmed: true,
+    covers: [],
+    changes: [{ at: `${monday}T12:00:00.000Z`, by: 'Ada Reyes', text: 'Confirmed the order' }],
+    sent: [],
+    seen: {},
+    found: {},
+  }
+}

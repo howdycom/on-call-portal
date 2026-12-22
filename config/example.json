@@ -1,0 +1,313 @@
+{
+  "company": "Acme",
+  "timeZone": "America/Argentina/Buenos_Aires",
+  "timeZoneLabel": "Buenos Aires time",
+  "slackUrl": "https://acme.slack.com",
+  "bots": ["acme-release-bot"],
+  "products": [
+    {
+      "id": "shop",
+      "name": "Shop",
+      "repo": "acme/shop",
+      "mergeBranch": "develop",
+      "release": {
+        "style": "pull-request",
+        "deployWorkflow": "deploy.yml",
+        "openingWorkflow": "open-release.yml",
+        "backportBranch": "automation/backmerge-main-to-develop"
+      },
+      "databases": { "project": "acme-shop", "instances": ["shop-mysql", "shop-mysql-replica"] },
+      "endpoints": [
+        { "name": "Store", "url": "https://shop.example.com/api/health" },
+        { "name": "Admin", "url": "https://admin.example.com/api/health" },
+        { "name": "API", "url": "https://api.example.com/health" }
+      ],
+      "missing": "Shop does not run on Google Cloud, so its server errors and background workers are not read.",
+      "windows": [
+        { "opensUtcHour": 11, "weekdays": [1, 2, 3, 4, 5] },
+        { "opensUtcHour": 19, "weekdays": [1, 2, 3, 4] }
+      ]
+    },
+    {
+      "id": "studio",
+      "name": "Studio",
+      "repo": "acme/studio",
+      "mergeBranch": "main",
+      "release": {
+        "style": "announced",
+        "gateWorkflow": "production-release.yml",
+        "deployWorkflow": "deploy-production.yml",
+        "decisionHours": 2,
+        "freezeGuide": "https://github.com/acme/studio/blob/main/docs/deploy-freeze.md"
+      },
+      "googleCloud": { "project": "acme-studio", "productionSuffix": "-production" },
+      "databases": { "project": "acme-studio", "instances": ["studio-postgres-production"] },
+      "endpoints": [{ "name": "Web", "url": "https://studio.example.com/api/health" }],
+      "windows": [
+        { "opensUtcHour": 11, "weekdays": [1, 2, 3, 4, 5] },
+        { "opensUtcHour": 19, "weekdays": [1, 2, 3, 4] }
+      ],
+      "skipDays": ["12-24", "12-25", "12-31", "01-01"]
+    },
+    {
+      "id": "finder",
+      "name": "Finder",
+      "repo": "acme/finder",
+      "mergeBranch": "staging",
+      "release": { "style": "direct", "deployWorkflow": "deploy-on-merge.yml", "lockStatus": "deploy-lock" },
+      "googleCloud": { "project": "acme-finder", "productionSuffix": "-production" },
+      "databases": { "project": "acme-finder", "instances": ["finder-postgres-production"] },
+      "endpoints": [
+        { "name": "Search page", "url": "https://finder.example.com/" },
+        { "name": "Search API", "url": "https://finder-api.example.com/health" }
+      ]
+    }
+  ],
+  "parts": {
+    "shop-mysql": { "label": "The Shop database" },
+    "shop-mysql-replica": { "label": "The copy of the Shop database" },
+    "studio-postgres-production": { "label": "The Studio database" },
+    "studio-web": { "label": "The Studio site" },
+    "studio-export-license": {
+      "label": "The export license check",
+      "does": "Checks that the video encoder still has a valid license, so Studio can export."
+    },
+    "studio-export-render": { "label": "The video export", "does": "Turns each finished project into a video." },
+    "studio-captions": { "label": "The caption writer", "does": "Writes the captions of each video." },
+    "studio-thumbnails": { "label": "The thumbnail task", "does": "Draws the cover of each video." },
+    "finder-postgres-production": { "label": "The Finder database" },
+    "finder-web": { "label": "The Finder site" },
+    "finder-index-freshness": { "label": "The search index", "does": "Brings recent catalog changes into the search." }
+  },
+  "slack": {
+    "alertChannels": [
+      { "id": "C0000000001", "name": "#site-alerts", "product": "shop" },
+      { "id": "C0000000002", "name": "#shop-alerts", "product": "shop" },
+      { "id": "C0000000003", "name": "#studio-alerts", "product": "studio" }
+    ],
+    "watchedChannels": [{ "id": "C0000000004", "name": "#support" }],
+    "announceChannel": "#engineering"
+  },
+  "onCall": {
+    "handoverHour": 9,
+    "firstLead": null
+  },
+  "guide": {
+    "meaning": "For one week you are the first to look, in every product. You do not have to fix everything: you make sure each problem has an owner and that people can keep working.",
+    "alertSteps": [
+      { "title": "Claim it", "text": "React to the alert with 👀 within 15 minutes. That is how this portal knows you are on it." },
+      { "title": "Measure it", "text": "Is it real, who does it affect and since when?" },
+      {
+        "title": "Unblock people",
+        "text": "Turn the flag off, undo the release or offer a way around it. Still stuck after 30 minutes? Escalate."
+      },
+      {
+        "title": "Close it",
+        "text": "Write in the thread what happened and what comes next, even if it was only noise. Then react with ✅."
+      }
+    ],
+    "channels": [
+      {
+        "name": "#site-alerts",
+        "href": "https://acme.slack.com/archives/C0000000001",
+        "arrives": "A Shop site went down or came back.",
+        "needs": "Stop what you are doing and look",
+        "urgent": true
+      },
+      {
+        "name": "#shop-alerts",
+        "href": "https://acme.slack.com/archives/C0000000002",
+        "arrives": "Shop errors, monitors and failed releases.",
+        "needs": "Say if it is real or noise"
+      },
+      {
+        "name": "#studio-alerts",
+        "href": "https://acme.slack.com/archives/C0000000003",
+        "arrives": "Studio errors, and the export losing its license.",
+        "needs": "Follow the runbook in the alert"
+      },
+      {
+        "name": "#support",
+        "href": "https://acme.slack.com/archives/C0000000004",
+        "arrives": "Support, when something fails for them or for a customer.",
+        "needs": "Reply first, then investigate"
+      },
+      {
+        "name": "Finder",
+        "gap": "No channel",
+        "arrives": "Nothing reaches Slack.",
+        "needs": "Look at Health every day",
+        "page": "/health?product=finder"
+      }
+    ],
+    "otherPlaces": [{ "name": "Health, in this portal", "href": "/health" }, { "name": "Anywhere" }],
+    "cases": [
+      {
+        "id": "site-down",
+        "title": "A site is down, or everybody sees errors",
+        "from": "#site-alerts",
+        "urgent": true,
+        "steps": [
+          "Look in Home and Releases if it started with a release.",
+          "Turn its flag off or undo the release. If that is not possible, ship a hotfix.",
+          "Tell the head of engineering, and tell support what does not work and for whom.",
+          "When it is over, write the incident report."
+        ],
+        "links": [
+          { "label": "Releases", "href": "/releases" },
+          { "label": "Shop hotfix", "href": "https://github.com/acme/shop/blob/develop/docs/hotfix.md" },
+          { "label": "Studio rollback", "href": "https://github.com/acme/studio/blob/main/docs/rollback.md" }
+        ]
+      },
+      {
+        "id": "new-error",
+        "title": "A new error arrives from Sentry or Datadog",
+        "from": "#shop-alerts",
+        "steps": [
+          "Check that it comes from production, and count the people it affects.",
+          "If it is real, find the cause, open an issue and start the fix.",
+          "If it is noise, write why. If it keeps coming back, open an issue to stop reporting it."
+        ],
+        "links": [{ "label": "Home", "href": "/" }]
+      },
+      {
+        "id": "support-bug",
+        "title": "Support reports a bug",
+        "from": "#support",
+        "steps": [
+          "Reply right away that you are looking.",
+          "Talk first, in private, with the person who built that part.",
+          "Say what happened, what to do meanwhile and if anything was lost, without technical words.",
+          "Write again when the fix is in production, not when it is merged."
+        ],
+        "links": [{ "label": "See if a pull request is in production", "href": "/releases" }]
+      },
+      {
+        "id": "support-question",
+        "title": "Support has a question, or asks for a change",
+        "from": "#support",
+        "steps": [
+          "Explain how it works today, or say which record they have to correct.",
+          "A new feature is not an on-call fix. Pass it to product.",
+          "Do not promise what will be done or when."
+        ]
+      },
+      {
+        "id": "studio-export",
+        "title": "Studio does not export videos",
+        "from": "#studio-alerts",
+        "steps": [
+          "Look at the export tasks in Health.",
+          "If the encoder lost its license, renew it and check that it exports again.",
+          "Tell support when it stops and when it is back."
+        ],
+        "links": [
+          { "label": "Studio health", "href": "/health?product=studio" },
+          { "label": "Renew the license", "href": "https://github.com/acme/studio/blob/main/docs/export-license.md" }
+        ],
+        "findings": ["task-studio-studio-export"]
+      },
+      {
+        "id": "release-failed",
+        "title": "A production release failed",
+        "from": "#shop-alerts",
+        "leads": "releases",
+        "steps": [
+          "See in Releases which step failed, and why.",
+          "Fix it and release again, or take that change out.",
+          "If people are affected, treat it as a site that is down."
+        ],
+        "links": [{ "label": "Releases", "href": "/releases" }]
+      },
+      {
+        "id": "background",
+        "title": "A background task or service keeps failing",
+        "from": "Health, in this portal",
+        "steps": [
+          "Open its runs and read the error of the last one.",
+          "See if it started with a release or with a provider that is down.",
+          "If people notice it, tell support what does not work meanwhile.",
+          "If nobody does, open an issue, so it does not stay like that."
+        ],
+        "links": [
+          { "label": "Health", "href": "/health" },
+          { "label": "Releases", "href": "/releases" }
+        ]
+      },
+      {
+        "id": "data-exposed",
+        "title": "Somebody may have seen data they should not",
+        "from": "Anywhere",
+        "urgent": true,
+        "steps": [
+          "Close the access first, even if that turns a feature off.",
+          "Tell the head of engineering immediately.",
+          "Keep the logs, and use ids instead of names or emails in threads and issues."
+        ],
+        "links": [{ "label": "Data exposure", "href": "https://github.com/acme/studio/blob/main/docs/data-exposure.md" }]
+      },
+      {
+        "id": "provider-down",
+        "title": "A provider we depend on is down",
+        "from": "#shop-alerts",
+        "steps": [
+          "Confirm it on the status page of the provider before you look for a bug of yours.",
+          "Tell support what will not work meanwhile, and what people can still do.",
+          "When it is back, check that the pending work catches up. Do not repeat failed writes in bulk."
+        ],
+        "links": [
+          { "label": "GitHub status", "href": "https://www.githubstatus.com" },
+          { "label": "Google Cloud status", "href": "https://status.cloud.google.com" }
+        ]
+      }
+    ],
+    "help": [
+      {
+        "need": "A site is down or data is exposed",
+        "who": [{ "label": "Ada, head of engineering", "href": "https://acme.slack.com/team/U0000000001" }]
+      },
+      {
+        "need": "A product decision",
+        "who": [
+          { "label": "Grace, Shop", "href": "https://acme.slack.com/team/U0000000002" },
+          { "label": "Linus, Studio and Finder", "href": "https://acme.slack.com/team/U0000000003" }
+        ]
+      },
+      { "need": "A part of the product you do not know", "text": "Whoever built it. The pull request says who." }
+    ],
+    "releaseMeaning": "For one week you take the releases of every product to production, and you are the one who can stop them.",
+    "releaseSteps": [
+      { "title": "Check it first", "text": "Try staging. It already has everything that is about to go out." },
+      {
+        "title": "Go or No Go",
+        "text": "Read the thread of the release. If somebody objects or a check fails, take that change out."
+      },
+      {
+        "title": "Let it out",
+        "text": "Shop waits for your approval. Studio goes out two hours after its announcement, unless somebody reacts with ❌."
+      },
+      {
+        "title": "Check production",
+        "text": "Follow it until it ends, then try the main screens. If it is bad, undo it."
+      }
+    ],
+    "releaseLinks": [
+      { "label": "Releases", "href": "/releases" },
+      { "label": "#deploys", "href": "https://acme.slack.com/archives/C0000000005" },
+      { "label": "Shop release steps", "href": "https://github.com/acme/shop/blob/develop/docs/release.md" }
+    ],
+    "runbooks": {
+      "shop": [
+        { "label": "Hotfix", "href": "https://github.com/acme/shop/blob/develop/docs/hotfix.md" },
+        { "label": "Database failover", "href": "https://github.com/acme/shop/blob/develop/docs/database-failover.md" }
+      ],
+      "studio": [
+        { "label": "Rollback", "href": "https://github.com/acme/studio/blob/main/docs/rollback.md" },
+        { "label": "Stop all releases", "href": "https://github.com/acme/studio/blob/main/docs/deploy-freeze.md" }
+      ],
+      "finder": [
+        { "label": "Rebuild the search index", "href": "https://github.com/acme/finder/blob/staging/docs/rebuild-index.md" }
+      ]
+    }
+  }
+}

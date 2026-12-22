@@ -1,0 +1,187 @@
+import { z } from 'zod'
+
+/**
+ * What a company has to say about itself. The portal has no company inside: everything that changes from one to another is
+ * here, and it is checked when the server starts. docs/configuration.md explains each part.
+ */
+
+const text = z.string().trim().min(1)
+const id = z.string().regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase letters, numbers and hyphens, starting with a letter.')
+const file = z.string().regex(/^[\w.-]+\.ya?ml$/, 'Write the name of the workflow file, such as deploy.yml.')
+const address = z.url({ protocol: /^https?$/, error: 'Write a full address, such as https://example.com.' })
+/** A page of the portal, or an address outside it. */
+const href = z.union([z.string().startsWith('/'), address], { error: 'Write a page of the portal, such as /health, or a full address.' })
+const slackId = z.string().regex(/^[CG][A-Z0-9]{2,}$/, 'Write the ID of the channel, which starts with C or G.')
+
+const zone = text.refine((name) => {
+  try {
+    return Boolean(new Intl.DateTimeFormat('en-US', { timeZone: name }))
+  } catch {
+    return false
+  }
+}, 'Use a time zone name, such as America/New_York.')
+
+/** A pull request from the working branch to the production branch, and its merge deploys. */
+const byPullRequest = z.strictObject({
+  style: z.literal('pull-request'),
+  deployWorkflow: file,
+  /** The workflow that opens the pull request, when it is not opened by hand. */
+  openingWorkflow: file.nullable().default(null),
+  /** The branch that brings a hotfix back. While its pull request is open, no release can start. */
+  backportBranch: text.nullable().default(null),
+})
+
+/** A scheduled run announces the release in Slack, waits for objections, and then deploys. */
+const announced = z.strictObject({
+  style: z.literal('announced'),
+  gateWorkflow: file,
+  deployWorkflow: file,
+  /** The hours between the announcement and the decision. */
+  decisionHours: z.int().min(1).max(12).default(2),
+  /** The repository variable that stops every deploy when it is "true", and the page that explains it. */
+  freezeVariable: text.default('DEPLOY_FREEZE'),
+  freezeGuide: address.nullable().default(null),
+  /** The job that announces, and the steps that only run when there is nothing to announce. */
+  announceJob: text.default('Announce the production release'),
+  noReleaseStep: text.default('Say that this window has no release'),
+  manualStep: text.default('Find the production plan check of the pinned release'),
+})
+
+/** Each merge goes to production on its own. */
+const direct = z.strictObject({
+  style: z.literal('direct'),
+  deployWorkflow: file,
+  /** The commit status that pauses the merges while it is pending. */
+  lockStatus: text.default('deploy-lock'),
+})
+
+const product = z.strictObject({
+  id,
+  name: text,
+  repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, 'Write owner/repository.'),
+  /** Where pull requests are merged, and where production is when it is another branch. */
+  mergeBranch: text,
+  productionBranch: text.default('main'),
+  release: z.discriminatedUnion('style', [byPullRequest, announced, direct]),
+  /** Where its services and scheduled tasks run. Only the names that end in the suffix are production. */
+  googleCloud: z
+    .strictObject({ project: text, region: text.default('us-central1'), productionSuffix: z.string().default('') })
+    .nullable()
+    .default(null),
+  databases: z.strictObject({ project: text, instances: z.array(text).min(1) }).nullable().default(null),
+  endpoints: z.array(z.strictObject({ name: text, url: address })).default([]),
+  /** What the portal cannot read about this product, said wherever it would be shown. */
+  missing: text.nullable().default(null),
+  /** When a release opens. They follow the schedules of the release workflows, so change both together. */
+  windows: z
+    .array(z.strictObject({ opensUtcHour: z.int().min(0).max(23), weekdays: z.array(z.int().min(0).max(6)).min(1) }))
+    .default([]),
+  skipDays: z.array(z.string().regex(/^\d{2}-\d{2}$/, 'Write month-day, such as 12-25.')).default([]),
+})
+
+const link = z.strictObject({ label: text, href })
+const step = z.strictObject({ title: text, text })
+const slot = z.enum(['onCall', 'releases', 'backup'])
+
+const guide = z.strictObject({
+  meaning: text,
+  alertSteps: z.array(step).min(1),
+  channels: z.array(
+    z.strictObject({
+      name: text,
+      href: address.nullable().default(null),
+      /** Said next to the name when the alerts of that source do not arrive in Slack. */
+      gap: text.optional(),
+      arrives: text,
+      needs: text,
+      /** The page of the portal to look at when there is no channel. */
+      page: href.optional(),
+      urgent: z.boolean().optional(),
+    }),
+  ),
+  /** Where a problem can show up outside the channels, with the page that shows it. */
+  otherPlaces: z.array(z.strictObject({ name: text, href: href.nullable().default(null) })).default([]),
+  cases: z.array(
+    z.strictObject({
+      id,
+      title: text,
+      /** The channel where it arrives, or one of the other places. */
+      from: text,
+      /** Who leads it. On call, unless it says something else. */
+      leads: slot.optional(),
+      urgent: z.boolean().optional(),
+      steps: z.array(text).min(1),
+      links: z.array(link).default([]),
+      /** The beginning of the ids of the problems that this case explains, instead of the general one. */
+      findings: z.array(text).default([]),
+    }),
+  ),
+  help: z.array(z.strictObject({ need: text, who: z.array(link).default([]), text: text.optional() })).default([]),
+  releaseMeaning: text,
+  releaseSteps: z.array(step).min(1),
+  releaseLinks: z.array(link).default([]),
+  runbooks: z.record(id, z.array(link)).default({}),
+})
+
+/** The portal opens one of these for each problem that it finds, so all of them have to be in the guide. */
+export const NEEDED_CASES = ['site-down', 'new-error', 'release-failed', 'background'] as const
+
+const repeated = (names: string[]) => names.filter((name, index) => names.indexOf(name) !== index)
+
+const settings = z
+  .strictObject({
+    company: text,
+    timeZone: zone,
+    /** How that time zone is called in a sentence. Without it, the city of its name. */
+    timeZoneLabel: text.nullable().default(null),
+    slackUrl: address.transform((url) => url.replace(/\/+$/, '')),
+    /** Accounts of GitHub that are bots but look like people. */
+    bots: z.array(text).default([]),
+    products: z.array(product).min(1),
+    /** What the services, tasks and databases are called in plain words, and what they do for people. */
+    parts: z.record(text, z.strictObject({ label: text, does: text.optional() })).default({}),
+    slack: z.strictObject({
+      /** Where bots write alerts. The portal shows them. */
+      alertChannels: z.array(z.strictObject({ id: slackId, name: text, product: id })).default([]),
+      /** Where people write. Who is on call hears about each new message, and its text is never kept, shown or copied. */
+      watchedChannels: z.array(z.strictObject({ id: slackId, name: text })).default([]),
+      announceChannel: text.default('#general'),
+    }),
+    onCall: z.strictObject({
+      /** Turns change on Mondays at this hour. */
+      handoverHour: z.int().min(0).max(23).default(9),
+      /** Who can add the rest of the team while there is nobody in it. */
+      firstLead: z.strictObject({ name: text, email: z.email().toLowerCase() }).nullable().default(null),
+    }),
+    guide,
+  })
+  .superRefine((value, context) => {
+    const wrong = (path: (string | number)[], message: string) => context.addIssue({ code: 'custom', path, message })
+    const products = value.products.map((item) => item.id)
+    for (const name of repeated(products)) wrong(['products'], `Two products have the id ${name}.`)
+    value.slack.alertChannels.forEach((channel, index) => {
+      if (!products.includes(channel.product)) wrong(['slack', 'alertChannels', index, 'product'], `There is no product ${channel.product}.`)
+    })
+    for (const name of Object.keys(value.guide.runbooks)) {
+      if (!products.includes(name)) wrong(['guide', 'runbooks', name], `There is no product ${name}.`)
+    }
+    const cases = value.guide.cases.map((item) => item.id)
+    for (const name of repeated(cases)) wrong(['guide', 'cases'], `Two cases have the id ${name}.`)
+    for (const name of NEEDED_CASES) if (!cases.includes(name)) wrong(['guide', 'cases'], `The case ${name} is missing.`)
+    const places = [...value.guide.channels, ...value.guide.otherPlaces].map((place) => place.name)
+    value.guide.cases.forEach((item, index) => {
+      if (!places.includes(item.from)) wrong(['guide', 'cases', index, 'from'], `There is no channel or place called ${item.from}.`)
+    })
+  })
+
+export type Settings = z.infer<typeof settings>
+export type ProductSettings = Settings['products'][number]
+export type ReleaseSettings<Style extends string> = Extract<ProductSettings['release'], { style: Style }>
+
+/** Reads a configuration, or says everything that is wrong with it at once. */
+export function parseSettings(content: unknown, name: string): Settings {
+  const answer = settings.safeParse(content)
+  if (answer.success) return answer.data
+  const problems = answer.error.issues.map((issue) => `- ${issue.path.join('.') || 'the file'}: ${issue.message}`)
+  throw new Error(`${name} is not a valid configuration of the portal.\n${problems.join('\n')}`)
+}

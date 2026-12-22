@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+checked=' '
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  [[ "$local_sha" =~ ^0+$ ]] && continue
+  commit=$(git rev-parse --verify "$local_sha^{commit}")
+  [[ "$checked" == *" $commit "* ]] && continue
+  bash "$root/scripts/check-unit-coverage.sh" "$commit" </dev/null
+  checked+="$commit "
+done

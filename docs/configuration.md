@@ -1,0 +1,148 @@
+# Configuration
+
+Everything that changes from one company to another is in one JSON file. The portal checks it when it starts, and says everything that is wrong with it at once.
+
+It looks for the file in this order:
+
+1. The address in `PORTAL_CONFIG`.
+2. `portal.config.json`, in the folder of the portal. Git ignores it.
+3. On a computer, `config/example.json`. The hosted portal does not start without a configuration of its own.
+
+Start from `config/minimal.json`, which has one product and little else. `config/example.json` has everything. The exact rules are in `src/lib/settings.ts`.
+
+## The company
+
+| Field | What it is |
+| --- | --- |
+| `company` | Its name |
+| `timeZone` | The time zone of every hour in the portal, such as `America/New_York` |
+| `timeZoneLabel` | How to call it in a sentence. Without it, the city of the time zone |
+| `slackUrl` | The address of your Slack, such as `https://acme.slack.com` |
+| `bots` | GitHub accounts that are bots but look like people, to leave them out of the times |
+
+## Products
+
+Each one of `products` has:
+
+| Field | What it is |
+| --- | --- |
+| `id`, `name` | A short id for the addresses, and the name that people read |
+| `repo` | `owner/repository` in GitHub |
+| `mergeBranch` | Where pull requests are merged |
+| `productionBranch` | Where production is. `main` by default |
+| `release` | How it gets to production. See [Releases](#releases) |
+| `endpoints` | Addresses that answer when the product is well. The portal asks each one, without any key |
+| `googleCloud` | `project`, `region` and `productionSuffix`. The portal reads the Cloud Run services and jobs, and the Cloud Scheduler tasks, whose name ends in the suffix. Leave the suffix out if the whole project is production |
+| `databases` | `project` and `instances` in Cloud SQL |
+| `missing` | What the portal cannot check about this product, in one sentence. It is shown wherever that would be |
+| `windows` | When a release opens, as `opensUtcHour` and `weekdays` (0 is Sunday). They only say what is next: the schedule is the one of your workflows, so change both together |
+| `skipDays` | Days without releases, as `month-day` |
+
+## Releases
+
+`release.style` is one of three. All of them have `deployWorkflow`, the file of the GitHub Actions workflow that deploys to production.
+
+### `pull-request`
+
+A pull request from `mergeBranch` to `productionBranch` is the release, and merging it deploys. The portal says if it waits for its checks, for an approval, or has a conflict.
+
+| Field | What it is |
+| --- | --- |
+| `openingWorkflow` | The workflow that opens the pull request, if there is one, to tell when it fails |
+| `backportBranch` | The beginning of the branch that brings a hotfix back to `mergeBranch`, if that stops the next release |
+
+### `direct`
+
+Each merge to `mergeBranch` goes to production on its own. The portal follows the runs of `deployWorkflow` on that branch.
+
+| Field | What it is |
+| --- | --- |
+| `lockStatus` | The commit status that pauses the merges while it is pending. `deploy-lock` by default |
+
+### `announced`
+
+A scheduled workflow announces the release in Slack, waits for objections, and then deploys. This one needs your workflows to follow an agreement, because GitHub does not know what an announcement is. If you do not have it yet, start with one of the other two.
+
+| Field | What it is |
+| --- | --- |
+| `gateWorkflow` | The workflow that announces and decides |
+| `decisionHours` | The hours between the announcement and the decision. 2 by default |
+| `freezeVariable` | The repository variable that stops every release while it is `true`. `DEPLOY_FREEZE` by default |
+| `freezeGuide` | The page that explains a freeze |
+| `announceJob` | The name of the job that announces |
+| `noReleaseStep`, `manualStep` | The steps of that job that only run on a day without releases, and when something has to be applied by hand first |
+
+The agreement, which the runs of `gateWorkflow` keep in their artifacts:
+
+| Artifact | When | What is in it |
+| --- | --- | --- |
+| `production-release-state` | The release was announced | One JSON file: `sha`, and `channel` with `thread_ts` or `go_ts` for the link to the Slack thread |
+| `production-release-approved-<anything>` | It was approved | One JSON file with the `sha` that goes out |
+| `production-release-held-<id of the run that announced it>-<HHMM>` | Somebody said No Go | The end of the name is the UTC time at which the window closes |
+
+After an approval, `deployWorkflow` runs with the title `Production release <id of the run that approved it>`. When it ends well, it publishes a GitHub Release whose target is the commit. If it pauses the merges, it saves a `deploy-lock` artifact, with one JSON file: `locked`, `release`, `since`, `until` and `run_url`.
+
+## Plain names
+
+`parts` says what each service, task and database is called, by its name in Google Cloud without the suffix. Who is on call may not know what `studio-export-license` is, but they understand “The export license check”.
+
+```json
+"studio-export-license": {
+  "label": "The export license check",
+  "does": "Checks that the video encoder still has a valid license, so Studio can export."
+}
+```
+
+## Slack
+
+| Field | What it is |
+| --- | --- |
+| `alertChannels` | Where bots write alerts: the `id` of the channel, its `name` and its `product`. The portal shows them |
+| `watchedChannels` | Where people write, such as support. Who is on call hears about each new message, and its text is never kept or shown |
+| `announceChannel` | The name of the channel of the Monday announcement, for the example in Schedule |
+
+The id of a channel is at the end of its details in Slack, and starts with C or G.
+
+## On call
+
+| Field | What it is |
+| --- | --- |
+| `handoverHour` | The hour at which turns change, on Mondays. 9 by default |
+| `firstLead` | `name` and `email` of who can add the rest of the team. It is only used while there is no team |
+
+The team and its turns are not here. They are changed in the portal, in Schedule.
+
+## The guide
+
+`guide` is what the portal says to do. It is the part that is worth writing with your team.
+
+| Field | What it is |
+| --- | --- |
+| `meaning`, `alertSteps` | What being on call means, and what to do with each alert |
+| `channels` | What arrives in each channel and what it needs. Use `gap` and `page` for a product whose alerts do not reach Slack |
+| `otherPlaces` | Other places where a problem can show up |
+| `cases` | What to do in each case: `title`, `from` (one of the channels or places), `steps` and `links`. `leads` is `onCall` unless you say `releases` or `backup`, and `urgent` marks it |
+| `help` | Who to ask for each thing |
+| `releaseMeaning`, `releaseSteps`, `releaseLinks` | The same for who runs the releases |
+| `runbooks` | Links to your runbooks, by product |
+
+Four cases are needed, because the portal opens them for the problems that it finds: `site-down`, `new-error`, `release-failed` and `background`. If another case explains a problem better, give it the beginning of the id of that problem in `findings`, as in `task-studio-studio-export`: the kind of problem, the product and the name.
+
+## Environment
+
+Terraform sets these on the server. On a computer, put the ones you need in `.env.local`.
+
+| Variable | What it does |
+| --- | --- |
+| `PORTAL_CONFIG` | Where the configuration is |
+| `PORTAL_URL` | The address of the portal, for the links in the messages |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | The GitHub App that reads your repositories |
+| `GITHUB_TOKEN` | A token that can read them, when there is no App. On a computer without any of them, the portal uses the session of `gh` |
+| `ON_CALL_BUCKET` | The bucket with the schedule. Without it, the schedule is in `data/on-call.json` |
+| `ON_CALL_SLACK_TOKEN` | The token of the Slack app. With it, and once a lead confirms the order, the direct messages are on |
+| `ON_CALL_SLACK_DM` | `off` stops the direct messages |
+| `ON_CALL_SLACK_DM_FINDINGS` | `on` also tells the problems that the portal finds by itself |
+| `ON_CALL_SLACK_CHANNEL` | The id of a channel. It turns on the Monday announcement there, and the personal reminders |
+| `IAP_AUDIENCE` | Which Google sign-in to trust. Only for the server |
+
+If you connect Slack on your computer while the hosted portal is running, set `ON_CALL_SLACK_DM=off`, so that nobody gets each message twice.

@@ -1,0 +1,15 @@
+# Security
+
+Report a vulnerability through GitHub private vulnerability reporting on this repository: Security → Advisories → Report a vulnerability.
+
+Do not open a public issue for a security problem, and do not include tokens, names of people or customer data in the report.
+
+## Design
+
+- Hosted, Google signs people in before anything reaches the portal (Identity-Aware Proxy), and only the accounts on your list get in. The portal checks the signature of Google again on every request.
+- On a computer there is no sign-in, so it only listens on `127.0.0.1` and refuses any other host name.
+- It reads GitHub and Google Cloud with read-only access. With a GitHub App, it asks for a token that can only read, even if the App can do more.
+- It writes in two places: the on-call schedule, in a private bucket or a file, and messages in Slack.
+- Keys live in Secret Manager. They are never in the image, in Terraform or in the configuration.
+- The text of the alerts in Slack is not trusted. Addresses, emails, quoted text and long ids are removed before a title is shown, and the text of the watched channels is never kept.
+- The configuration has names of people, channels and projects. Keep it out of a public repository.

@@ -1,0 +1,16 @@
+node_modules
+.next
+.cache
+coverage
+.git
+.claude
+.env*
+data
+test
+.github
+vitest.config.ts
+portal.config.json
+terraform
+assets
+docs
+demo

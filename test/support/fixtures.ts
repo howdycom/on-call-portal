@@ -1,0 +1,233 @@
+import type { AlertGroup, SlackAlert } from '../../src/lib/on-call/alerts.ts'
+import type { OnCallState } from '../../src/lib/on-call/types.ts'
+import type { WorkflowRun } from '../../src/lib/sources/github-client.ts'
+import type {
+  DatabaseHealth,
+  EndpointCheck,
+  Finding,
+  MergedPull,
+  OpenPull,
+  Release,
+  ReleaseInfo,
+  ReleaseStage,
+  ServiceHealth,
+  Snapshot,
+  TaskHealth,
+} from '../../src/lib/types.ts'
+
+/** A Tuesday at 11:00 in Buenos Aires. */
+export const NOW = Date.parse('2026-12-22T14:00:00Z')
+export const HOUR = 3_600_000
+export const ago = (hours: number) => new Date(NOW - hours * HOUR).toISOString()
+
+export const ok = <T>(data: T, refreshError?: string): Snapshot<T> => ({
+  state: 'ok',
+  data,
+  at: NOW - 60_000,
+  ...(refreshError ? { refreshError } : {}),
+})
+export const broken = (error: string): Snapshot<never> => ({ state: 'error', error, at: NOW })
+
+/** This week Ana is on call, Beto is the backup and Caro runs the releases. Caro has no Slack ID and no email. */
+export const team = (over: Partial<OnCallState> = {}): OnCallState => ({
+  version: 3,
+  people: [
+    { id: 'ana', name: 'Ana Paz', slackId: 'UANA00001', email: 'ana@acme.test', lead: true },
+    { id: 'beto', name: 'Beto Ruiz', slackId: 'UBETO0001', email: 'beto@acme.test', lead: false },
+    { id: 'caro', name: 'Caro Sosa', slackId: null, email: null, lead: false },
+  ],
+  rotations: [{ from: '2026-12-21', onCall: ['ana', 'beto', 'caro'], releases: ['caro', 'ana', 'beto'] }],
+  confirmed: true,
+  covers: [],
+  changes: [],
+  sent: [],
+  seen: {},
+  found: {},
+  ...over,
+})
+
+export const release = (over: Partial<Release> = {}): Release => ({
+  id: 'r1',
+  label: 'v1',
+  sha: 'aaaaaaa1111',
+  startedAt: ago(5),
+  startKnown: true,
+  finishedAt: ago(4),
+  codeCutAt: ago(5),
+  result: 'success',
+  by: 'ana',
+  url: 'https://github.test/runs/1',
+  ...over,
+})
+
+export const releaseInfo = (over: Partial<ReleaseInfo> = {}): ReleaseInfo => ({
+  product: 'studio',
+  releases: [release()],
+  failedAttempts: [],
+  waiting: { total: 0, oldestAt: null, changes: [], url: 'https://github.test/compare' },
+  lock: { locked: false, detail: 'Merges are open', url: null },
+  ...over,
+})
+
+export const stage = (over: Partial<ReleaseStage> = {}): ReleaseStage => ({
+  product: 'studio',
+  state: 'idle',
+  badge: 'Nothing in progress',
+  title: 'No release is in progress',
+  detail: 'Nothing is stopping it.',
+  since: null,
+  steps: [],
+  link: null,
+  target: null,
+  opensAt: null,
+  pausesMerges: false,
+  ...over,
+})
+
+export const endpoint = (over: Partial<EndpointCheck> = {}): EndpointCheck => ({
+  product: 'studio',
+  name: 'Web',
+  url: 'https://studio.example.com/api/health',
+  up: true,
+  status: 200,
+  ms: 120,
+  note: null,
+  ...over,
+})
+
+/** A service with the errors and requests given for each of its last hours, the newest at the end. */
+export const service = (
+  over: Partial<ServiceHealth> = {},
+  hours: [requests: number, errors: number][] = [[100, 0]],
+): ServiceHealth => ({
+  product: 'studio',
+  name: 'studio-web',
+  ready: true,
+  deployedAt: ago(30),
+  requests: hours.reduce((sum, [requests]) => sum + requests, 0),
+  errors: hours.reduce((sum, [, errors]) => sum + errors, 0),
+  hours: hours.map(([requests, errors], index) => ({ start: ago(hours.length - index), requests, errors })),
+  url: 'https://console.test/service',
+  ...over,
+})
+
+/** A service that had errors, and none in its last hours. */
+export const recovered = (over: Partial<ServiceHealth> = {}) =>
+  service(over, [[1000, 50], [100, 0], [100, 0], [100, 0]])
+
+export const task = (over: Partial<TaskHealth> = {}): TaskHealth => ({
+  product: 'studio',
+  name: 'studio-thumbnails',
+  schedule: '*/15 * * * *',
+  scheduleZone: 'UTC',
+  paused: false,
+  lastRunAt: ago(1),
+  lastResult: 'success',
+  failingStreak: 0,
+  streakCapped: false,
+  streakSince: null,
+  lastSuccessAt: ago(1),
+  url: 'https://console.test/task',
+  ...over,
+})
+
+export const database = (over: Partial<DatabaseHealth> = {}): DatabaseHealth => ({
+  product: 'studio',
+  name: 'studio-postgres-production',
+  engine: 'PostgreSQL 18',
+  running: true,
+  cpu: 0.2,
+  disk: 0.3,
+  url: 'https://console.test/database',
+  ...over,
+})
+
+export const health = (over: Record<string, Snapshot<unknown>> = {}) =>
+  ({
+    endpoints: ok([endpoint()]),
+    services: ok([service()]),
+    tasks: ok([task()]),
+    databases: ok([database()]),
+    ...over,
+  }) as {
+    endpoints: Snapshot<EndpointCheck[]>
+    services: Snapshot<ServiceHealth[] | null>
+    tasks: Snapshot<TaskHealth[] | null>
+    databases: Snapshot<DatabaseHealth[]>
+  }
+
+export const finding = (over: Partial<Finding> = {}): Finding => ({
+  id: 'task-studio-studio-thumbnails',
+  kind: 'task',
+  product: 'studio',
+  severity: 'critical',
+  title: 'The thumbnail task keeps failing',
+  detail: 'Its last 4 runs failed.',
+  since: ago(2),
+  url: 'https://console.test/task',
+  linkLabel: 'Open runs',
+  part: 'studio-thumbnails',
+  does: 'Writes the insights of each call.',
+  ...over,
+})
+
+export const alert = (over: Partial<SlackAlert> = {}): SlackAlert => ({
+  id: 'C1-1',
+  key: 'sentry-1',
+  product: 'shop',
+  source: 'Sentry',
+  title: 'Cannot read the profile',
+  at: NOW - 2 * HOUR,
+  url: 'https://slack.test/1',
+  recovered: false,
+  replies: 0,
+  eyes: [],
+  checks: [],
+  names: [],
+  hosts: [],
+  ...over,
+})
+
+export const group = (over: Partial<SlackAlert> = {}, times = 1): AlertGroup => {
+  const latest = alert(over)
+  return { key: latest.key, latest, earlier: [], times }
+}
+
+export const mergedPull = (over: Partial<MergedPull> = {}): MergedPull => ({
+  product: 'studio',
+  number: 10,
+  bot: false,
+  readyAt: ago(30),
+  approvedAt: ago(8),
+  mergedAt: ago(6),
+  ...over,
+})
+
+export const openPull = (over: Partial<OpenPull> = {}): OpenPull => ({
+  product: 'studio',
+  number: 20,
+  title: 'Add a filter',
+  url: 'https://github.test/pull/20',
+  author: 'beto',
+  bot: false,
+  readyAt: ago(20),
+  waiting: 'review',
+  reason: 'Needs review',
+  ...over,
+})
+
+let runs = 1000
+/** A finished run of a GitHub workflow that worked. */
+export const run = (over: Partial<WorkflowRun> = {}): WorkflowRun => ({
+  id: runs++,
+  event: 'push',
+  status: 'completed',
+  conclusion: 'success',
+  created_at: ago(3),
+  updated_at: ago(2),
+  head_sha: 'abcdef1234567',
+  html_url: 'https://github.test/run',
+  display_title: 'A run',
+  actor: { login: 'ana' },
+  ...over,
+})

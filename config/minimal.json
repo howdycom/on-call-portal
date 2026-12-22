@@ -1,0 +1,64 @@
+{
+  "company": "Acme",
+  "timeZone": "America/New_York",
+  "slackUrl": "https://acme.slack.com",
+  "products": [
+    {
+      "id": "app",
+      "name": "App",
+      "repo": "acme/app",
+      "mergeBranch": "develop",
+      "release": { "style": "pull-request", "deployWorkflow": "deploy.yml" },
+      "endpoints": [{ "name": "Web", "url": "https://app.example.com/health" }]
+    }
+  ],
+  "slack": {},
+  "onCall": {
+    "handoverHour": 10,
+    "firstLead": { "name": "Ada", "email": "ada@example.com" }
+  },
+  "guide": {
+    "meaning": "For one week you are the first to look. You do not have to fix everything: you make sure each problem has an owner.",
+    "alertSteps": [
+      { "title": "Measure it", "text": "Is it real, who does it affect and since when?" },
+      { "title": "Unblock people", "text": "Turn the flag off, undo the release or offer a way around it." }
+    ],
+    "channels": [],
+    "otherPlaces": [{ "name": "Health, in this portal", "href": "/health" }],
+    "cases": [
+      {
+        "id": "site-down",
+        "title": "A site is down, or everybody sees errors",
+        "from": "Health, in this portal",
+        "urgent": true,
+        "steps": ["Look in Releases if it started with a release.", "Undo the release or ship a hotfix."],
+        "links": [{ "label": "Releases", "href": "/releases" }]
+      },
+      {
+        "id": "new-error",
+        "title": "A service answers with errors",
+        "from": "Health, in this portal",
+        "steps": ["Count the people it affects.", "Find the cause, open an issue and start the fix."]
+      },
+      {
+        "id": "release-failed",
+        "title": "A production release failed",
+        "from": "Health, in this portal",
+        "leads": "releases",
+        "steps": ["See in Releases which step failed, and why.", "Fix it and release again, or take that change out."],
+        "links": [{ "label": "Releases", "href": "/releases" }]
+      },
+      {
+        "id": "background",
+        "title": "A background task keeps failing",
+        "from": "Health, in this portal",
+        "steps": ["Read the error of the last run.", "Open an issue, so it does not stay like that."]
+      }
+    ],
+    "releaseMeaning": "For one week you take the releases to production, and you are the one who can stop them.",
+    "releaseSteps": [
+      { "title": "Check it first", "text": "Try staging. It already has everything that is about to go out." },
+      { "title": "Check production", "text": "Follow it until it ends, then try the main screens." }
+    ]
+  }
+}

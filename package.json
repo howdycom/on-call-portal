@@ -1,0 +1,40 @@
+{
+  "name": "it-portal",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 4310",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 4310",
+    "demo": "next build && node demo/start.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint": "oxlint src test scripts demo next.config.ts vitest.config.ts",
+    "test:gates": "node --test scripts/gates.test.mjs demo/demo.test.mjs"
+  },
+  "dependencies": {
+    "next": "16.4.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.15",
+    "@types/node": "22.20.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "jsdom": "31.3.0",
+    "oxlint": "1.99.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,118 @@
+# IT Portal
+
+Production in one place: what is broken, who is on call, what is live, how healthy it is, and how long pull requests take.
+
+It is for teams with a few products and one on-call rotation. It reads GitHub, Google Cloud and Slack, and says in plain words what is happening and what to do. The only thing it saves is the on-call schedule.
+
+[Howdy](https://howdy.com) built it to look after its own products. Nothing in the code depends on Howdy: your products, channels, guide and runbooks go in one file.
+
+![Product status, weekly assignments, and problems that need attention](assets/screenshots/home.png)
+
+*All the screenshots are from the demo, with a made-up company.*
+
+## Try it
+
+You need the Node version of `.nvmrc`, and no accounts.
+
+```bash
+npm ci
+npm run demo
+```
+
+Then open http://localhost:4311. The demo never leaves your computer: a made-up company answers in the place of GitHub, Google Cloud and Slack. You can change its schedule too. It is gone when you stop it.
+
+## Use it with your products
+
+1. Copy `config/minimal.json` to `portal.config.json`, which Git ignores, and write your products in it. [Configuration](docs/configuration.md) explains each part, and `config/example.json` is a complete one.
+2. Sign in with `gh auth login` and `gcloud auth login`. On a computer, the portal reads with those two sessions.
+3. Build it and start it, and open http://localhost:4310.
+
+```bash
+npm run build
+npm start
+```
+
+The first start reads four weeks of pull requests, which takes about a minute. After that it is quick, because closed days are kept in `.cache`. The schedule is kept in `data/on-call.json`.
+
+When it looks right, [put it on Google Cloud](docs/deploy.md) with Terraform, behind the Google sign-in.
+
+## What it shows
+
+| Page | What it says | Where it comes from |
+| --- | --- | --- |
+| Home | How each product is, who is on it this week, and what needs attention | The rules in `src/lib/status.ts`, over everything below except pull requests |
+| On call | What is failing now, who leads it and what to do. Also the guide for each case, and the schedule | The schedule, the guide of your configuration, and the reactions in Slack |
+| Releases | What is live, what goes out next, what stops it, and in which release a pull request went out | GitHub Actions, pull requests and releases |
+| Health | Services, scheduled tasks, health checks and databases | Cloud Run, Cloud Scheduler, Cloud SQL, Cloud Monitoring, and your health addresses |
+| Pull requests | How long changes take to reach production, and what each open one waits for | GitHub. Bots are left out of the times |
+
+A product does not have to use all of it. What the portal cannot check, it says.
+
+## On call
+
+- Each week one person is on call and another one runs the releases. The backup is the next person on the on-call list who is free. Turns change on Mondays.
+- Anyone in the team can hand over or swap a turn. Only leads change the rotation and the team. Every change is in the history. The portal knows who you are by your Google account.
+- A failed or stopped release goes to whoever runs the releases, and everything else to who is on call.
+- Whether somebody is on it comes from Slack: 👀 on the alert from who is on call means “on it”, 👀 from anybody else means that person is looking, and ✅ means closed. A reply without 👀 does not count.
+- The portal understands the alerts of Sentry, Datadog and UptimeRobot, and the ones from any bot with “deploy” in its name.
+- Who is on call gets a direct message for each new message in the channels, within a minute. Several that arrive together go in one. Left out: replies in threads, tests, recoveries, what that person wrote or already reacted to, and what has a ✅. The rules are in `src/lib/on-call/notices.ts`.
+- In the watched channels, where people write, the text is never kept, shown or copied.
+- The portal can also send a direct message about the problems that it finds by itself. That is off until you turn it on. The rules are in `src/lib/on-call/found.ts`.
+- Nothing is sent until a lead confirms the order of the team.
+
+## How we use it at Howdy
+
+- **One team, three products.** The same people take turns for all of them, so who is on call may be looking at a product that somebody else built. That is why the portal uses plain names, and says what each part does for people before its technical name.
+- **Three ways to release.** One product opens a release pull request that somebody approves. Another one announces the release in Slack and goes out two hours later, unless somebody reacts with ❌. The third one goes out with each merge. They are the three release styles of the [configuration](docs/configuration.md#releases), and the portal shows all of them in the same way.
+- **Two roles each week.** Who is on call looks at problems, and somebody else runs the releases.
+- **Reactions, not another tool.** Alerts already arrive in Slack. A 👀 at the beginning and a ✅ at the end are enough for everybody to know who is on it.
+- **The guide says what to do first.** Unblock people, then look for the cause. Say what happened and what to do meanwhile, without technical words. Write again when the fix is in production, not when it is merged.
+- **Few messages.** The problems that the portal finds by itself are on its pages. We have not turned on the messages about them.
+
+`config/example.json` follows our way of working, with a made-up company. Take what helps you and change the rest.
+
+## What it does not do
+
+- It does not call anyone, and a direct message in Slack may not wake somebody up. Keep your paging tool.
+- It only checks services, tasks and databases on Google Cloud. For a product that runs elsewhere, it still has the releases, the pull requests, the health addresses and the alerts in Slack. Say what is missing in `missing`, and the portal shows it.
+- It does not know if a health address checks its database. It only says whether it answers.
+- It only reads repositories on GitHub. With a GitHub App, all of them have to be in one organization.
+
+## Rules to keep
+
+- Something that could not be read says “No data”. It never looks healthy.
+- Times are per product, never per person.
+- Every answer carries the headers of `src/lib/security-headers.ts`: no other page can show the portal inside it, and the browser only loads and runs what comes from the portal.
+- On a computer the server listens on `127.0.0.1` and refuses any other host name, because there is no sign-in. Hosted, it refuses any request that Google did not sign.
+
+## More screenshots
+
+### On call now
+
+![Current on-call assignments, failing tasks, and Slack alerts](assets/screenshots/on-call-now.png)
+
+### On-call guide
+
+![Response steps for a new Sentry or Datadog error](assets/screenshots/on-call-guide.png)
+
+### On-call schedule
+
+![Weekly rotation for on call, releases, and backup](assets/screenshots/on-call-schedule.png)
+
+### Releases
+
+![Next releases, pull request lookup, and release history](assets/screenshots/releases.png)
+
+### Health
+
+![Services, scheduled tasks, health checks, and databases](assets/screenshots/health.png)
+
+### Pull requests
+
+![Time from review to production and how long open pull requests have waited](assets/screenshots/pull-requests.png)
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) to report a vulnerability.
+
+Licensed under the [MIT License](LICENSE).

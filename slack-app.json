@@ -1,0 +1,12 @@
+{
+  "display_information": {
+    "name": "On call",
+    "description": "Shows in the IT portal who is on each alert, and tells who is on call about new messages."
+  },
+  "features": {
+    "app_home": { "home_tab_enabled": false, "messages_tab_enabled": true, "messages_tab_read_only_enabled": true },
+    "bot_user": { "display_name": "On call", "always_online": false }
+  },
+  "oauth_config": { "scopes": { "bot": ["channels:history", "groups:history", "chat:write"] } },
+  "settings": { "org_deploy_enabled": false, "socket_mode_enabled": false, "token_rotation_enabled": false }
+}

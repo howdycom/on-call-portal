@@ -1,0 +1,61 @@
+// @vitest-environment jsdom
+import assert from 'node:assert/strict'
+import { queryByText } from '@testing-library/dom'
+import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime.js'
+import { test, vi } from 'vitest'
+import OnCallPage from '../src/app/on-call/page.tsx'
+import GuidePage from '../src/app/on-call/guide/page.tsx'
+import SchedulePage from '../src/app/on-call/schedule/page.tsx'
+import { TIME_ZONE_LABEL } from '../src/lib/config.ts'
+import { WATCHED_CHANNELS } from '../src/lib/on-call/notices.ts'
+import { readOnCall } from '../src/lib/on-call/store.ts'
+import { loadDatabases, loadServices, loadTasks } from '../src/lib/sources/gcp.ts'
+import { loadStage } from '../src/lib/sources/stages.ts'
+import { serve, wordsOf } from './support/pages.tsx'
+import { answerRoutes } from './support/web.ts'
+
+// The shortest configuration: one product, no cloud, no Slack and nobody in the team yet.
+vi.hoisted(() => {
+  process.env.PORTAL_CONFIG = `${import.meta.dirname}/../config/minimal.json`
+})
+
+test('the first lead of the configuration can add the rest of the team', async () => {
+  const { people, confirmed } = await readOnCall()
+  assert.deepEqual(
+    people.map(({ name, email, lead }) => [name, email, lead]),
+    [['Ada', 'ada@example.com', true]],
+  )
+  assert.equal(confirmed, false)
+})
+
+test('pages say the hours and the products of the configuration, and leave out the channels it does not have', async () => {
+  assert.equal(TIME_ZONE_LABEL, 'New York time')
+  assert.deepEqual(WATCHED_CHANNELS, [])
+  assert.match(wordsOf(await serve(<SchedulePage />)), /Turns change on Mondays at 10:00, New York time\./)
+  const now = await serve(<OnCallPage />)
+  assert.match(wordsOf(now), /One team for App/)
+  assert.doesNotMatch(wordsOf(now), /Also watch/)
+  const guide = await serve(
+    <SearchParamsContext.Provider value={new URLSearchParams()}>{await GuidePage()}</SearchParamsContext.Provider>,
+  )
+  for (const name of ['Channels to watch', 'Who to ask', 'Runbooks']) assert.equal(queryByText(guide, name), null, name)
+})
+
+test('a product without Google Cloud has no services, tasks or databases to read', async () => {
+  assert.deepEqual([await loadServices('app'), await loadTasks('app'), await loadDatabases('app')], [null, null, []])
+})
+
+test('a release opened by hand, without backports, asks only for what exists', async () => {
+  vi.stubEnv('GITHUB_TOKEN', 'token')
+  const asked: Record<string, unknown>[] = []
+  answerRoutes({
+    graphql: (_: URL, body: Record<string, unknown>) => {
+      asked.push(body.variables as Record<string, unknown>)
+      return { data: { repository: { pullRequests: { nodes: [] } } } }
+    },
+    '/workflows/deploy.yml/': { workflow_runs: [] },
+  })
+  const stage = await loadStage('app')
+  assert.deepEqual([stage.state, stage.title], ['idle', 'No release is in progress'])
+  assert.equal(asked[0]?.withBackports, false)
+})
