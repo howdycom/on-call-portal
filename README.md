@@ -60,6 +60,19 @@ A product does not have to use all of it. What the portal cannot check, it says.
 - The portal can also send a direct message about the problems that it finds by itself. That is off until you turn it on. The rules are in `src/lib/on-call/found.ts`.
 - Nothing is sent until a lead confirms the order of the team.
 
+## Copilot
+
+With a key of the [Claude API](https://platform.claude.com), every page has a copilot. Ask it what is happening in your own words and in any language, or choose “Explain this” next to a problem or an alert.
+
+![The copilot explains a failing task, next to the list of problems](assets/screenshots/copilot.png)
+
+- It answers only from what the portal shows, and links each answer to its source. What the portal does not know, such as the cause of an error, it says, with where to look.
+- It only reads. It cannot approve, release, react or write to anybody.
+- It does not compare people.
+- Each person can ask 40 questions in an hour. The key is on the server, and [SECURITY.md](SECURITY.md) says what goes to Anthropic.
+
+Without a key there is no copilot, and the rest of the portal is the same. The demo does not have it, because it never leaves your computer.
+
 ## How we use it at Howdy
 
 - **One team, three products.** The same people take turns for all of them, so who is on call may be looking at a product that somebody else built. That is why the portal uses plain names, and says what each part does for people before its technical name.
@@ -86,6 +99,12 @@ A product does not have to use all of it. What the portal cannot check, it says.
 - On a computer the server listens on `127.0.0.1` and refuses any other host name, because there is no sign-in. Hosted, it refuses any request that Google did not sign.
 
 ## More screenshots
+
+### Copilot
+
+![The button of the copilot, and “Explain this” next to each problem](assets/screenshots/copilot-buttons.png)
+
+<img src="assets/screenshots/copilot-phone.png" alt="The copilot on a phone" width="390">
 
 ### On call now
 

@@ -29,14 +29,24 @@ export function worldAt(now) {
   }
 }
 
-/** Takes the place of the network, and of the sessions of gh and gcloud. */
-export function install() {
-  const answer = worldAt(Date.now())
+/**
+ * Takes the place of the network. The tests can answer for more services: what they leave without an answer goes to Acme.
+ *
+ * @param {number} now
+ * @param {(address: string, init?: RequestInit) => Response | null} [more]
+ */
+export function connect(now, more = () => null, delay = () => 0) {
+  const answer = worldAt(now)
   globalThis.fetch = async (input, init) => {
     const address = typeof input === 'string' ? input : (input.url ?? input.href)
-    await wait(40 + Math.random() * 120)
-    return answer(address, init?.body ? JSON.parse(init.body) : undefined)
+    await wait(delay())
+    return more(address, init) ?? answer(address, init?.body ? JSON.parse(init.body) : undefined)
   }
+}
+
+/** Takes the place of the network, and of the sessions of gh and gcloud. */
+export function install() {
+  connect(Date.now(), undefined, () => 40 + Math.random() * 120)
   const execFile = () => {
     throw new Error('The demo does not run other programs.')
   }

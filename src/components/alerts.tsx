@@ -6,6 +6,7 @@ import { leadOf } from '../lib/on-call/guide.ts'
 import { current, nameOf } from '../lib/on-call/schedule.ts'
 import type { OnCallState } from '../lib/on-call/types.ts'
 import type { Finding, Snapshot } from '../lib/types.ts'
+import { ExplainButton } from './copilot.tsx'
 import { Ago, Badge, Out, StatusIcon, type Tone } from './ui.tsx'
 
 const OLD_COPY_MS = 10 * 60_000
@@ -112,6 +113,9 @@ export function AlertList({ slack, findings, state, now }: AlertsProps) {
                   <Ago time={latest.at} now={now} />
                   {times > 1 ? <span>{times} times</span> : null}
                   {latest.replies > 0 ? <span>{plural(latest.replies, 'reply', 'replies')}</span> : null}
+                  <ExplainButton
+                    question={`Explain this alert to me: “${latest.title}”, in ${productOf(latest.product).name}, from ${latest.source}.`}
+                  />
                 </p>
               </div>
               <CareBadge care={care} />

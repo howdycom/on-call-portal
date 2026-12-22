@@ -14,7 +14,7 @@ const before = process.cwd()
 const folder = mkdtempSync(path.join(tmpdir(), 'on-call-portal-'))
 process.chdir(folder)
 for (const name of Object.keys(process.env)) {
-  if (/^(K_SERVICE|IAP_AUDIENCE|GITHUB_|ON_CALL_|PORTAL_|NEXT_RUNTIME)/.test(name)) delete process.env[name]
+  if (/^(ANTHROPIC_|K_SERVICE|IAP_AUDIENCE|GITHUB_|ON_CALL_|PORTAL_|NEXT_RUNTIME)/.test(name)) delete process.env[name]
 }
 
 beforeEach(() => {

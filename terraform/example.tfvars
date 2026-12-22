@@ -13,6 +13,7 @@ github_app_secrets = {
   id          = "on-call-portal-github-app-id"
   private_key = "on-call-portal-github-app-key"
 }
-slack_token_secret = "on-call-portal-slack-token"
+slack_token_secret   = "on-call-portal-slack-token"
+anthropic_key_secret = "on-call-portal-anthropic-key"
 
 # domain = "oncall.example.com"
