@@ -1,0 +1,255 @@
+import { productOf, PRODUCTS, PULL_WINDOW_DAYS, TIME_ZONE_LABEL } from '../config.ts'
+import { findPull, getMergedPulls, getOpenPulls } from '../data.ts'
+import { describeSchedule, formatDayClock, formatDuration, formatPercent } from '../format.ts'
+import { alertAbout, careOf, openAlerts, type AlertGroup, type Care } from '../on-call/alerts.ts'
+import { caseFor, GUIDE, leadOf, ROLE } from '../on-call/guide.ts'
+import { current, HANDOVER_LABEL, nameOf, shiftDay, SLOTS, weeksFrom } from '../on-call/schedule.ts'
+import type { OnCallState, Slot } from '../on-call/types.ts'
+import { loadOverview } from '../overview.ts'
+import { partOf } from '../parts.ts'
+import { approvalToMerge, mergeToProduction, readyToMerge } from '../pull-math.ts'
+import { dayKey, recentDays } from '../sources/github.ts'
+import { inPlainWords, verdict } from '../status.ts'
+import type { Distribution, Finding, MergedPull, OpenPull, Release, ReleaseInfo, ReleaseStage, Snapshot } from '../types.ts'
+
+const WEEKS = 6
+const LATEST = 8
+/** The oldest ones first, as in the page of pull requests. Some repositories have hundreds. */
+const LISTED_PULLS = 40
+
+const at = (time: string | number | null) => (time === null ? null : formatDayClock(time))
+
+/** What could not be read says why, and what is old says from when it is, so neither of them passes for good news. */
+function told<T>(snapshot: Snapshot<T>, tell: (data: T) => unknown): unknown {
+  if (snapshot.state === 'error') return { noData: snapshot.error }
+  const data = tell(snapshot.data)
+  return snapshot.refreshError ? { copyFrom: at(snapshot.at), whyItIsOld: snapshot.refreshError, data } : data
+}
+
+const NOT_CHECKED = 'Not checked by the portal'
+
+const CARE: Record<Care['state'], string> = {
+  onIt: 'the person responsible is on it (👀)',
+  other: 'somebody else is looking (👀)',
+  waiting: 'nobody took it yet',
+  done: 'closed (✅)',
+}
+
+function alertOf(group: AlertGroup, state: OnCallState, slot: Slot, now: number) {
+  const { product, source, title, at: time, url, replies } = group.latest
+  const { state: care, who } = careOf(group, state, slot, now)
+  return { product: productOf(product).name, source, title, at: at(time), times: group.times, replies, care: CARE[care], who, url }
+}
+
+function findingOf(finding: Finding, state: OnCallState, groups: AlertGroup[], now: number) {
+  const slot = leadOf(finding)
+  const alert = alertAbout(finding, groups)
+  return {
+    product: productOf(finding.product).name,
+    severity: finding.severity,
+    title: finding.title,
+    detail: finding.detail,
+    whatItDoes: finding.does,
+    technicalName: finding.part,
+    since: at(finding.since),
+    url: finding.url,
+    whatToDo: `/on-call/guide?topic=${caseFor(finding)}`,
+    whoLeads: nameOf(state, current(state, slot, now).personId),
+    alertInSlack: alert ? alertOf(alert, state, slot, now) : null,
+  }
+}
+
+const releaseOf = ({ label, result, startedAt, finishedAt, by, url }: Release) => ({
+  label,
+  result,
+  startedAt: at(startedAt),
+  finishedAt: at(finishedAt),
+  by,
+  url,
+})
+
+const releasesOf = ({ releases, failedAttempts, waiting, lock }: ReleaseInfo) => ({
+  latest: releases.slice(0, LATEST).map(releaseOf),
+  failedAttempts: failedAttempts.slice(0, LATEST).map(releaseOf),
+  waitingToShip: {
+    total: waiting.total,
+    oldestAt: at(waiting.oldestAt),
+    changes: waiting.changes.map(({ title, author, at: time, url }) => ({ title, author, mergedAt: at(time), url })),
+  },
+  merges: lock,
+})
+
+const stageOf = ({ badge, title, detail, since, steps, link, target, opensAt, pausesMerges }: ReleaseStage) => ({
+  badge,
+  title,
+  detail,
+  since: at(since),
+  steps: steps.map((step) => `${step.label}: ${step.state}`),
+  link,
+  version: target?.label,
+  opensAt: at(opensAt),
+  pausesMerges,
+})
+
+const duration = (value: Distribution | null) =>
+  value && { median: formatDuration(value.median), slowestTenth: formatDuration(value.p90), pullRequests: value.count }
+
+/** The same numbers as in the page: the last days, without bots, and never for one person. */
+function timesOf(merged: MergedPull[], releases: Snapshot<ReleaseInfo>, now: number) {
+  const [firstDay] = recentDays(PULL_WINDOW_DAYS, now) as [string]
+  const pulls = merged.filter((pull) => !pull.bot && dayKey(pull.mergedAt) >= firstDay)
+  return {
+    days: PULL_WINDOW_DAYS,
+    merged: pulls.length,
+    readyToMerged: duration(readyToMerge(pulls)),
+    approvedToMerged: duration(approvalToMerge(pulls)),
+    mergedToProduction: releases.state === 'ok' ? duration(mergeToProduction(pulls, releases.data.releases)) : null,
+  }
+}
+
+function openOf(pulls: OpenPull[]) {
+  const human = pulls.filter((pull) => !pull.bot).sort((a, b) => Date.parse(a.readyAt) - Date.parse(b.readyAt))
+  return {
+    total: human.length,
+    longestOpen: human.slice(0, LISTED_PULLS).map(({ number, title, author, readyAt, waiting, reason, url }) => ({
+      number,
+      title,
+      author,
+      readySince: at(readyAt),
+      waitingFor: waiting,
+      reason,
+      url,
+    })),
+  }
+}
+
+/** Only an address that is a whole value counts. One inside a title was written by somebody else. */
+const addressesIn = (text: string) => [...text.matchAll(/"(https?:\/\/[^"\s]+)"/g)].map((found) => found[1] as string)
+
+const PULL = /(?:#|\b(?:pr|pull request|pull)\s*#?\s*)(\d{1,7})\b/gi
+const MAX_PULLS = 3
+
+/** The pull requests that the questions name, as the page of releases answers about them. */
+async function pullsIn(questions: string[]) {
+  const named = [...questions.join('\n').matchAll(PULL)].map((found) => Number(found[1]))
+  return Promise.all(
+    [...new Set(named.reverse())].slice(0, MAX_PULLS).map(async (number) => ({
+      number,
+      inEachProduct: await Promise.all(
+        PRODUCTS.map(async ({ id, name }) => ({
+          product: name,
+          answer: told(await findPull(id, number), (pull) =>
+            pull
+              ? { title: pull.title, author: pull.author, state: pull.badge, detail: pull.detail, link: pull.link, url: pull.url }
+              : 'It has no pull request with this number',
+          ),
+        })),
+      ),
+    })),
+  )
+}
+
+export interface PortalData {
+  /** What changes only with the configuration. */
+  guide: string
+  /** How everything is now. Inside the same minute it is the same text, so Claude can reuse what it already read. */
+  now: string
+  /** The pull requests that the person names. */
+  pulls: string
+  addresses: Set<string>
+}
+
+/** Everything that the pages show, as text, for who has to answer about it. No emails, because no page shows them. */
+export async function portalData(state: OnCallState, questions: string[]): Promise<PortalData> {
+  const [{ now, slack, results, open, recovered, gaps }, pulls, named] = await Promise.all([
+    loadOverview(PRODUCTS),
+    Promise.all(PRODUCTS.map(({ id }) => Promise.all([getOpenPulls(id), getMergedPulls(id)]))),
+    pullsIn(questions),
+  ])
+  const groups = slack.state === 'ok' ? slack.data : []
+  const slotNow = (slot: Slot) => {
+    const { personId, until, nextId } = current(state, slot, now)
+    return { person: nameOf(state, personId), does: ROLE[slot], until: at(until), next: nameOf(state, nextId) }
+  }
+  const everything = {
+    now: `${at(now)}, ${new Date(now).getUTCFullYear()}. Every time here is in ${TIME_ZONE_LABEL}.`,
+    summary: verdict(results),
+    onCall: {
+      now: Object.fromEntries(SLOTS.map((slot) => [slot, slotNow(slot)])),
+      confirmedByALead: state.confirmed,
+      leads: state.people.filter((person) => person.lead).map((person) => person.name),
+      turnsChange: `Mondays at ${HANDOVER_LABEL}`,
+      weeks: weeksFrom(state, shiftDay(now), WEEKS).map(({ monday, slots }) => ({
+        monday,
+        ...Object.fromEntries(
+          SLOTS.map((slot) => [slot, slots[slot].map(({ from, to, personId }) => ({ from, to, person: nameOf(state, personId) }))]),
+        ),
+      })),
+    },
+    problemsNow: open.map((finding) => findingOf(finding, state, groups, now)),
+    recoveredInTheLast24Hours: recovered.map((finding) => findingOf(finding, state, groups, now)),
+    notChecked: gaps.map((gap) => ({ ...gap, product: productOf(gap.product).name })),
+    otherAlertsInSlack: told(slack, (data) => {
+      const { open: waiting, done } = openAlerts(data, open, state, now)
+      const list = (items: typeof waiting) => items.map(({ group }) => alertOf(group, state, 'onCall', now))
+      return { days: 3, open: list(waiting), closed: list(done) }
+    }),
+    products: results.map((result, index) => {
+      const { product, health, releases, stage } = result
+      const [openPulls, merged] = pulls[index] as (typeof pulls)[number]
+      return {
+        id: product.id,
+        name: product.name,
+        repository: product.repo,
+        summary: inPlainWords(result),
+        nextRelease: told(stage, stageOf),
+        releases: told(releases, releasesOf),
+        health: {
+          addresses: told(health.endpoints, (data) =>
+            data.map(({ name, url, up, status, ms, note }) => ({ name, url, up, status, ms, note })),
+          ),
+          services: told(
+            health.services,
+            (data) =>
+              data?.map(({ name, ready, deployedAt, requests, errors, hours, url }) => ({
+                ...partOf(name),
+                ready,
+                deployedAt: at(deployedAt),
+                last24Hours: { requests, serverErrors: errors },
+                lastHour: hours.slice(-1).map((hour) => ({ requests: hour.requests, serverErrors: hour.errors })),
+                url,
+              })) ?? NOT_CHECKED,
+          ),
+          tasks: told(
+            health.tasks,
+            (data) =>
+              data?.map((task) => ({
+                ...partOf(task.name),
+                runs: task.schedule ? describeSchedule(task.schedule, task.scheduleZone, now) : 'Only by hand',
+                paused: task.paused,
+                lastRunAt: at(task.lastRunAt),
+                lastResult: task.lastResult,
+                failedRunsInARow: task.failingStreak,
+                lastSuccessAt: at(task.lastSuccessAt),
+                url: task.url,
+              })) ?? NOT_CHECKED,
+          ),
+          databases: told(health.databases, (data) =>
+            data.map(({ name, engine, running, cpu, disk, url }) => ({
+              ...partOf(name),
+              engine,
+              running,
+              cpu: cpu === null ? null : formatPercent(cpu),
+              disk: disk === null ? null : formatPercent(disk),
+              url,
+            })),
+          ),
+        },
+        openPullRequests: told(openPulls, openOf),
+        howLongChangesTake: told(merged, (data) => timesOf(data, releases, now)),
+      }
+    }),
+  }
+  const texts = { guide: JSON.stringify(GUIDE), now: JSON.stringify(everything), pulls: JSON.stringify(named) }
+  return { ...texts, addresses: new Set(Object.values(texts).flatMap(addressesIn)) }
+}

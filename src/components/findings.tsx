@@ -5,6 +5,7 @@ import { caseById, caseFor, leadOf } from '../lib/on-call/guide.ts'
 import type { OnCallState } from '../lib/on-call/types.ts'
 import type { Finding, Snapshot } from '../lib/types.ts'
 import { FindingCare } from './alerts.tsx'
+import { ExplainButton } from './copilot.tsx'
 import { GuideLinks, Holder, onDuty, StepList } from './on-call.tsx'
 import { Ago, Out, SEVERITY_LABEL, SEVERITY_TONE, StatusIcon } from './ui.tsx'
 
@@ -49,6 +50,7 @@ function FindingRow({ finding, children, ...list }: ListProps & { finding: Findi
             </span>
           ) : null}
           {finding.part ? <span className="mono">{finding.part}</span> : null}
+          <ExplainButton question={`Explain this problem to me: “${finding.title}”, in ${productOf(finding.product).name}.`} />
         </p>
       </div>
       {recovered || state.rotations.length === 0 ? null : <Responsible finding={finding} {...list} />}

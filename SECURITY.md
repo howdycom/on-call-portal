@@ -12,4 +12,5 @@ Do not open a public issue for a security problem, and do not include tokens, na
 - It writes in two places: the on-call schedule, in a private bucket or a file, and messages in Slack.
 - Keys live in Secret Manager. They are never in the image, in Terraform or in the configuration.
 - The text of the alerts in Slack is not trusted. Addresses, emails, quoted text and long ids are removed before a title is shown, and the text of the watched channels is never kept.
+- The copilot sends Claude, the model of Anthropic, the question and what the pages show: names of people, titles of alerts and pull requests, the guide, and addresses. It sends no emails and no keys. It has no tools, so it cannot change anything, and the text of an alert that tries to give it orders can only change its words. Its links only open pages of the portal and addresses that are in its data. The portal does not keep the questions or the answers.
 - The configuration has names of people, channels and projects. Keep it out of a public repository.

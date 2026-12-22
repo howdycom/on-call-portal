@@ -20,6 +20,8 @@ Require **Unit coverage gate** from GitHub Actions in the ruleset for `main`. Re
 
 `npm run test:gates` also runs the real sources of the portal against the made-up company of the demo, without any network. A new request that `demo/company.mjs` cannot answer fails there.
 
+The tests of the copilot ask that same company, through `connect` in `demo/network.mjs`. They only write by hand what Claude and the Google sign-in answer.
+
 ## Deployments
 
 `./deploy.sh` requires the checked-out commit to match the remote `main` head and its latest trusted main-push CI run to have passed the coverage gate. The script submits an archive of that commit to Cloud Build. `./deploy.sh plan` changes nothing.

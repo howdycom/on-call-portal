@@ -143,6 +143,7 @@ Terraform sets these on the server. On a computer, put the ones you need in `.en
 | `ON_CALL_SLACK_DM` | `off` stops the direct messages |
 | `ON_CALL_SLACK_DM_FINDINGS` | `on` also tells the problems that the portal finds by itself |
 | `ON_CALL_SLACK_CHANNEL` | The id of a channel. It turns on the Monday announcement there, and the personal reminders |
+| `ANTHROPIC_API_KEY` | The key of the [copilot](../README.md#copilot). With it, everybody who can open the portal has the copilot |
 | `IAP_AUDIENCE` | Which Google sign-in to trust. Only for the server |
 
 If you connect Slack on your computer while the hosted portal is running, set `ON_CALL_SLACK_DM=off`, so that nobody gets each message twice.

@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from 'next'
 import Link from 'next/link'
 import { Suspense, type ReactNode } from 'react'
+import { Copilot } from '../components/copilot.tsx'
 import { AutoRefresh, TipLayer } from '../components/live.tsx'
 import { Nav, ProductSwitch } from '../components/nav.tsx'
 import { PRODUCTS } from '../lib/config.ts'
+import { hasCopilot } from '../lib/copilot/question.ts'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -18,6 +20,11 @@ export const dynamic = 'force-dynamic'
 export const viewport: Viewport = { themeColor: '#f9f8f7', colorScheme: 'light' }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
+  const page = (
+    <main id="content" className="page">
+      {children}
+    </main>
+  )
   return (
     <html lang="en">
       <body>
@@ -36,9 +43,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </Suspense>
           </div>
         </header>
-        <main id="content" className="page">
-          {children}
-        </main>
+        {hasCopilot() ? <Copilot>{page}</Copilot> : page}
         <AutoRefresh />
         <TipLayer />
       </body>

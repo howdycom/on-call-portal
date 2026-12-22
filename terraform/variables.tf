@@ -62,6 +62,12 @@ variable "slack_token_secret" {
   default     = null
 }
 
+variable "anthropic_key_secret" {
+  description = "The secret with the Anthropic API key of the copilot. Without it, the portal has no copilot."
+  type        = string
+  default     = null
+}
+
 variable "slack_direct_messages" {
   description = "Whether who is on call gets a direct message for each new message in the channels."
   type        = bool

@@ -52,6 +52,23 @@ test('every page has the menu, the way to its content and the page itself', () =
   document.body.innerHTML = ''
 })
 
+test('with a key, every page has the copilot next to it', () => {
+  address.path = '/'
+  const page = () =>
+    renderToStaticMarkup(
+      <RootLayout>
+        <p>The page</p>
+      </RootLayout>,
+    )
+  assert.doesNotMatch(page(), /copilot/)
+  vi.stubEnv('ANTHROPIC_API_KEY', 'a-key')
+  document.body.innerHTML = page()
+  assert.equal(screen.getByRole('main').textContent, 'The page')
+  assert.ok(screen.getByRole('button', { name: 'Ask the copilot' }))
+  assert.doesNotMatch(document.body.innerHTML, /a-key/)
+  document.body.innerHTML = ''
+})
+
 test('the menu marks where one is, and keeps the product that was chosen', () => {
   show('/releases', 'product=studio&pr=12')
   assert.deepEqual([marked('Releases'), marked('Home'), marked('Health')], ['page', null, null])

@@ -38,7 +38,19 @@ pbpaste | tr -d '\n' | gcloud secrets create on-call-portal-slack-token --data-f
 
 `pbpaste` is for a Mac. On Linux, use `xclip -o` or `wl-paste`.
 
-## 4. Your values
+## 4. The copilot
+
+This is optional. Without it, the portal has no copilot.
+
+Create an API key in the [Claude Console](https://platform.claude.com/settings/keys), in a workspace of its own so that you can limit what it spends, and store it:
+
+```bash
+pbpaste | tr -d '\n' | gcloud secrets create on-call-portal-anthropic-key --data-file=- --project=acme-tools
+```
+
+What it sends to Anthropic is in [SECURITY.md](../SECURITY.md).
+
+## 5. Your values
 
 ```bash
 cp terraform/example.tfvars terraform/portal.tfvars
@@ -57,7 +69,7 @@ terraform {
 }
 ```
 
-## 5. Publish it
+## 6. Publish it
 
 ```bash
 gcloud auth application-default login

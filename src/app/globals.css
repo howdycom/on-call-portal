@@ -2191,6 +2191,198 @@ h3 {
   font-size: 12px;
 }
 
+/* Copilot */
+
+.explain {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.explain:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.copilot-open {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 21px;
+  background: var(--ink);
+  color: #fff;
+  font: inherit;
+  font-weight: 500;
+  box-shadow: 0 6px 20px rgb(28 28 27 / 18%);
+  cursor: pointer;
+}
+
+.copilot-open:hover {
+  background: var(--ink-2);
+}
+
+.copilot-open[hidden] {
+  display: none;
+}
+
+.copilot {
+  position: fixed;
+  top: calc(var(--header-h) + 1px);
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: -8px 0 28px rgb(28 28 27 / 6%);
+}
+
+.copilot:focus {
+  outline: none;
+}
+
+.copilot-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.copilot-head h2 {
+  margin-right: auto;
+  font-size: 16px;
+}
+
+.copilot-log {
+  flex: 1;
+  padding: 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.copilot-start {
+  display: grid;
+  gap: 8px;
+}
+
+.copilot-start p {
+  margin-bottom: 6px;
+  color: var(--muted);
+}
+
+.copilot-start .btn {
+  justify-content: flex-start;
+}
+
+.copilot-turn + .copilot-turn {
+  margin-top: 26px;
+}
+
+.copilot-question {
+  width: fit-content;
+  max-width: 88%;
+  margin-left: auto;
+  padding: 8px 12px;
+  border-radius: 12px 12px 3px;
+  background: var(--bed);
+  overflow-wrap: anywhere;
+}
+
+.copilot-answer,
+.copilot-wait,
+.copilot-error {
+  margin-top: 14px;
+}
+
+.copilot-answer {
+  overflow-wrap: anywhere;
+}
+
+.copilot-answer > * + * {
+  margin-top: 10px;
+}
+
+.copilot-answer :is(ul, ol) {
+  padding-left: 20px;
+}
+
+.copilot-answer ul {
+  list-style: disc;
+}
+
+.copilot-answer ol {
+  list-style: decimal;
+}
+
+.copilot-answer li + li {
+  margin-top: 5px;
+}
+
+.copilot-answer code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+.copilot-wait {
+  color: var(--muted);
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+.copilot-error {
+  color: var(--danger);
+}
+
+.copilot-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  padding: 14px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.copilot-form .input {
+  height: auto;
+  max-height: 160px;
+  padding: 8px 10px;
+  line-height: 1.4;
+  resize: none;
+  field-sizing: content;
+}
+
+.copilot-form p {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* With room for both, the page moves aside instead of staying under the panel. */
+@media (min-width: 1100px) {
+  .with-copilot {
+    padding-right: 400px;
+  }
+}
+
 /* Empty and loading */
 
 .empty {
@@ -2313,6 +2505,21 @@ h3 {
 
   .page {
     padding-top: 24px;
+  }
+
+  .copilot-open {
+    right: 16px;
+    bottom: 16px;
+  }
+
+  .copilot {
+    top: auto;
+    left: 0;
+    z-index: 25;
+    width: auto;
+    height: 78dvh;
+    border: 1px solid var(--line);
+    border-radius: 16px 16px 0 0;
   }
 
   .nav {
