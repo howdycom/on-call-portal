@@ -97,12 +97,12 @@ const lineOf = (text: string) =>
     .replace(/[*`]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-const cut = (line: string) => (line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1).trimEnd()}…` : line)
 
 /** The first sentence, because the rest of an error is often about one client. */
 function shortTitle(text: string): string {
   const line = lineOf(text).replace(/^(Problem|Error): (?=\S)/, '')
-  return cut((line.split(/(?<=[a-z)…])[.:] /)[0] as string).replace(/[.:]$/, ''))
+  const sentence = (line.split(/(?<=[a-z)…])[.:] /)[0] as string).replace(/[.:]$/, '')
+  return sentence.length > TITLE_LENGTH ? `${sentence.slice(0, TITLE_LENGTH - 1).trimEnd()}…` : sentence
 }
 
 /**
@@ -130,8 +130,8 @@ function describe(text: string, sender: string): Pick<SlackAlert, 'key' | 'sourc
     return {
       key: monitorKey(id, title),
       source: 'Datadog',
-      // Whole, because which app it is comes at the end.
-      title: cut(lineOf(title.replace(/^\s*\[[^\]]*\]\s*/, ''))),
+      // Never cut, because which app it is can be at the end.
+      title: lineOf(title.replace(/^\s*\[[^\]]*\]\s*/, '')),
       recovered: state === 'Recovered',
       warning: /^(?:Re-)?Warn/.test(state),
     }

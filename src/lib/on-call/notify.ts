@@ -59,8 +59,8 @@ export function sentToBackup(state: OnCallState, now: number): string | null {
 }
 
 /**
- * Sends a direct message, to the backup when Slack refuses the first person. When Slack does not answer, the message may have
- * arrived, so nobody else gets it and the next round tries again.
+ * Sends a direct message, to the backup when Slack says that it cannot deliver it to the first person. With any other failure
+ * it may have arrived, so nobody else gets it and the next round tries again.
  */
 async function tell(token: string, { person, insteadOf, backup }: Recipient, textFor: (why: Why) => string): Promise<void> {
   const { refused } = jobs()

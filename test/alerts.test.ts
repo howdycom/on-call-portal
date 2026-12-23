@@ -129,7 +129,10 @@ test('the name of a monitor is shown whole, without clients or people, and what 
   const { title, key } = read(datadog('Triggered: [Shop] Sync failed for "Acme". Tell someone@example.com now'))
   assert.equal(title, 'Sync failed for …. Tell … now')
   assert.match(key, /^datadog-356-[0-9a-f]{12}$/)
-  assert.ok(read(datadog(`Triggered: ${'word '.repeat(60)}`)).title.length <= 90)
+  // However long it is, two apps can be told apart.
+  const long = `The background worker of the shop uses more than 90% of its memory for ten minutes in production`
+  const names = ['web', 'worker'].map((app) => `${long}: shop-${app}.example.com`)
+  assert.deepEqual(names.map((name) => read(datadog(`Triggered: ${name}`)).title), names)
 })
 
 test('the title of an alert does not show clients or people', () => {

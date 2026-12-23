@@ -98,9 +98,14 @@ export function nextRound(state: OnCallState, { groups, failure }: Read, now: nu
       .filter((group) => !isTaken(group))
       .map(({ key, latest }) => [key, latest.at]),
   )
-  const unknown = (key: string) => failure !== null && !groups.some((group) => group.key === key)
+  const unknown = (key: string) => failure !== null && !groups.some((group) => group.key === key || ruleOf(group.key) === key)
+  // What was saved before each app had its own key has only the monitor, and goes on with every app of it that is waiting.
+  const keysOf = (key: string) => {
+    const apps = [...waiting.keys()].filter((one) => ruleOf(one) === key)
+    return apps.length > 0 ? apps : [key]
+  }
   const round = state.calls
-  const going = (round?.alerts ?? []).filter((key) => waiting.has(key) || unknown(key))
+  const going = (round?.alerts ?? []).flatMap(keysOf).filter((key) => waiting.has(key) || unknown(key))
   // One from the end of the day that is still waiting when the day ends counts too.
   const starting = [...waiting]
     .filter(([, at]) => now - at < FRESH_MS && [at, now].some((moment) => isAfterHours(moment, zone, rules)))

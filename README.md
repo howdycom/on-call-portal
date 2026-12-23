@@ -56,7 +56,7 @@ A product does not have to use all of it. What the portal cannot check, it says.
 - Whether somebody is on it comes from Slack: 👀 on the alert from who is on call means “on it”, 👀 from anybody else means that person is looking, and ✅ means closed. A reply without 👀 does not count.
 - The portal understands the alerts of Sentry, Datadog and UptimeRobot, and the ones from any bot with “deploy” in its name. When one monitor of Datadog watches several apps, each app is an alert of its own, with its own 👀.
 - Who is on call gets a direct message for each new message in the channels, within a minute. Several that arrive together go in one. Left out: replies in threads, tests, recoveries, what that person wrote or already reacted to, and what has a ✅. The rules are in `src/lib/on-call/notices.ts`.
-- If Slack does not deliver that message to who is on call, it goes to the backup, and Schedule says why.
+- If Slack says that it cannot deliver that message to who is on call, it goes to the backup, and Schedule says why. With any other failure it is tried again.
 - In the watched channels, where people write, the text is never kept, shown or copied.
 - The portal can also send a direct message about the problems that it finds by itself. That is off until you turn it on. The rules are in `src/lib/on-call/found.ts`.
 - Nothing is sent until a lead confirms the order of the team.

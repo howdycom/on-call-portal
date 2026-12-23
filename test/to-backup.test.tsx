@@ -82,13 +82,20 @@ test('what Slack does not deliver to who is on call goes to the backup once, and
   assert.match(await badge(), /OnWho is on call gets a direct message for each new message$/)
 })
 
-test('without an answer from Slack nobody else gets it, because it may have arrived, and it is tried again', async () => {
+test('when it may have arrived, nobody else gets it, and it is tried again', async () => {
   answers = { [ANA]: () => new Response('Bad gateway', { status: 502 }) }
   assert.deepEqual(await round(2), [ANA])
   assert.equal(await told(), ts(0))
   assert.match(await badge(), /FailingSlack answered with an error \(502\)/)
+  // With these, Slack answers but does not say that the message did not arrive.
+  for (const error of ['internal_error', 'fatal_error', 'ratelimited', 'one_that_is_new', undefined]) {
+    answers = { [ANA]: () => Response.json({ ok: false, error }) }
+    assert.deepEqual(await round(3), [ANA], error)
+    assert.equal(await told(), ts(0))
+    assert.match(await badge(), /FailingSlack refused the message: (\w+|no reason given)\.$/)
+  }
   answers = {}
-  assert.deepEqual(await round(3), [ANA])
+  assert.deepEqual(await round(4), [ANA])
   assert.equal(await told(), ts(1))
 })
 

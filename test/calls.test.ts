@@ -165,6 +165,36 @@ test('one app that somebody took, or that recovers, does not silence another one
   assert.equal((await readOnCall()).calls, null)
 })
 
+test('the calls that a version before this one saved, with only the monitor, go on where they were', async () => {
+  const app = (minute: number, state: string, name: string, over?: Partial<SlackHistoryMessage>) =>
+    at(minute, `<https://app.datadoghq.com/monitors/8801|${state}: [Shop] App keeps restarting: ${name}>`, over)
+  const both = [app(0, 'Triggered', 'shop-worker'), app(0, 'Triggered', 'shop-web')]
+  const saved = (madeBefore: number, minute: number) =>
+    save({ calls: { alerts: ['datadog-8801'], made: madeBefore, at: start + minute * MINUTE } })
+
+  // All the calls were made, and nobody took it: it does not start again.
+  slack = { [SHOP]: both }
+  saved(3, 10)
+  await minutes(11, 20)
+  assert.deepEqual(calls(), [])
+
+  // One was made, and the alert is too old to start: the other two are still made.
+  saved(1, 70)
+  await minutes(71, 90)
+  assert.deepEqual(calls(), [[75, ANA], [80, BETO]])
+
+  // One that somebody took stops, even when another channel cannot be read. One that cannot be read goes on.
+  made = []
+  slack = { [SHOP]: [app(0, 'Triggered', 'shop-web', reaction('eyes'))], [SITES]: 'broken' }
+  saved(1, 70)
+  await minutes(71, 90)
+  assert.deepEqual(calls(), [])
+  slack = { [SHOP]: 'broken' }
+  saved(1, 70)
+  await minutes(71, 76)
+  assert.deepEqual(calls(), [[75, ANA]])
+})
+
 test('a warning and what is not in the list do not call', async () => {
   slack = { [SHOP]: [monitor(0, 'Warn'), monitor(0, 'Triggered', 9999)], [SITES]: [at(0, 'Incident started on Acme Studio')] }
   await minutes(0, 12)
