@@ -25,6 +25,9 @@ locals {
       GITHUB_APP_ID          = try(var.github_app_secrets.id, null)
       GITHUB_APP_PRIVATE_KEY = try(var.github_app_secrets.private_key, null)
       GITHUB_TOKEN           = var.github_token_secret
+      ON_CALL_TWILIO_ACCOUNT = try(var.twilio_secrets.account, null)
+      ON_CALL_TWILIO_KEY     = try(var.twilio_secrets.key, null)
+      ON_CALL_TWILIO_SECRET  = try(var.twilio_secrets.secret, null)
     } : name => secret if secret != null
   }
 
@@ -37,6 +40,8 @@ locals {
       ON_CALL_SLACK_DM          = var.slack_direct_messages ? null : "off"
       ON_CALL_SLACK_DM_FINDINGS = var.tell_findings ? "on" : "off"
       ON_CALL_SLACK_CHANNEL     = var.slack_announcements_channel
+      ON_CALL_CALLS             = var.phone_calls ? "on" : "off"
+      ON_CALL_TWILIO_FROM       = var.twilio_from
     } : name => value if value != null
   }
 }

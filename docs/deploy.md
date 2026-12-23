@@ -50,7 +50,27 @@ pbpaste | tr -d '\n' | gcloud secrets create on-call-portal-anthropic-key --data
 
 What it sends to Anthropic is in [SECURITY.md](../SECURITY.md).
 
-## 5. Your values
+## 5. Calls after hours
+
+This is optional. Without it, the portal calls nobody.
+
+In [Twilio](https://console.twilio.com), get a number with voice. In the voice settings, allow calls to the countries where your team is. Then create a restricted API key that can only create calls, and store the three values:
+
+```bash
+printf %s "AC..." | gcloud secrets create on-call-portal-twilio-account --data-file=- --project=acme-tools
+```
+
+```bash
+printf %s "SK..." | gcloud secrets create on-call-portal-twilio-key --data-file=- --project=acme-tools
+```
+
+```bash
+pbpaste | tr -d '\n' | gcloud secrets create on-call-portal-twilio-secret --data-file=- --project=acme-tools
+```
+
+Write what calls in `onCall.calls` of your [configuration](configuration.md#on-call), and publish with `twilio_secrets` and `twilio_from`. Each person adds their phone in Schedule and chooses “Call me to try it”. When it has worked for everybody, set `phone_calls = true` and publish again.
+
+## 6. Your values
 
 ```bash
 cp terraform/example.tfvars terraform/portal.tfvars
@@ -69,7 +89,7 @@ terraform {
 }
 ```
 
-## 6. Publish it
+## 7. Publish it
 
 ```bash
 gcloud auth application-default login
@@ -105,6 +125,7 @@ gcloud storage cp data/on-call.json gs://acme-tools-on-call-portal/on-call.json 
 | Change the configuration, or who can open it | Change your file and run `./deploy.sh`. A new configuration starts a new version of the service |
 | Change a key | Add a version to its secret, and deploy a new revision of the service so that it reads it |
 | Stop the messages | Set `slack_direct_messages = false` and run `./deploy.sh` |
+| Stop the calls | Set `phone_calls = false` and run `./deploy.sh` |
 | Go back | Revert the change in `main` and publish it, or send the traffic to an earlier revision in Cloud Run |
 | Remove it | Take `prevent_destroy` out of the bucket and run `terraform destroy`. The schedule goes too |
 

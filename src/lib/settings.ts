@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isZone } from './zone.ts'
 
 /**
  * What a company has to say about itself. The portal has no company inside: everything that changes from one to another is
@@ -13,13 +14,9 @@ const address = z.url({ protocol: /^https?$/, error: 'Write a full address, such
 const href = z.union([z.string().startsWith('/'), address], { error: 'Write a page of the portal, such as /health, or a full address.' })
 const slackId = z.string().regex(/^[CG][A-Z0-9]{2,}$/, 'Write the ID of the channel, which starts with C or G.')
 
-const zone = text.refine((name) => {
-  try {
-    return Boolean(new Intl.DateTimeFormat('en-US', { timeZone: name }))
-  } catch {
-    return false
-  }
-}, 'Use a time zone name, such as America/New_York.')
+const zone = text.refine(isZone, 'Use a time zone name, such as America/New_York.')
+
+const hour = z.int().min(0).max(23)
 
 /** A pull request from the working branch to the production branch, and its merge deploys. */
 const byPullRequest = z.strictObject({
@@ -149,9 +146,30 @@ const settings = z
     }),
     onCall: z.strictObject({
       /** Turns change on Mondays at this hour. */
-      handoverHour: z.int().min(0).max(23).default(9),
+      handoverHour: hour.default(9),
       /** Who can add the rest of the team while there is nobody in it. */
       firstLead: z.strictObject({ name: text, email: z.email().toLowerCase() }).nullable().default(null),
+      /** What also calls by phone when it arrives after hours, in the time zone of who is on call. */
+      calls: z
+        .strictObject({
+          /** After hours is the whole weekend, and from one hour to the other on the rest of the days. */
+          from: hour.default(18),
+          to: hour.default(9),
+          alerts: z
+            .array(
+              z.strictObject({
+                alert: z
+                  .string()
+                  .regex(/^(datadog|sentry|uptime)-\S.*$/, 'Write where it comes from and its id, such as datadog-12345 or uptime-Shop.'),
+                /** What the call says. The text of the alert is never read aloud. */
+                says: text,
+              }),
+            )
+            .min(1),
+        })
+        .refine(({ from, to }) => from > to, 'After hours has to start later in the day than it ends, such as from 18 to 9.')
+        .nullable()
+        .default(null),
     }),
     guide,
   })
@@ -168,6 +186,9 @@ const settings = z
     const cases = value.guide.cases.map((item) => item.id)
     for (const name of repeated(cases)) wrong(['guide', 'cases'], `Two cases have the id ${name}.`)
     for (const name of NEEDED_CASES) if (!cases.includes(name)) wrong(['guide', 'cases'], `The case ${name} is missing.`)
+    for (const name of repeated(value.onCall.calls?.alerts.map((item) => item.alert) ?? [])) {
+      wrong(['onCall', 'calls', 'alerts'], `The alert ${name} is twice.`)
+    }
     const places = [...value.guide.channels, ...value.guide.otherPlaces].map((place) => place.name)
     value.guide.cases.forEach((item, index) => {
       if (!places.includes(item.from)) wrong(['guide', 'cases', index, 'from'], `There is no channel or place called ${item.from}.`)

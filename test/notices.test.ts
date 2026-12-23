@@ -92,6 +92,8 @@ test('without a Slack ID for who is on call, the backup is told and knows why', 
     sent: [],
     seen: {},
     found: {},
+    phones: {},
+    calls: null,
   })
   assert.equal(recipient(state([]), NOW)?.person.id, 'a')
   const instead = recipient(state(['a']), NOW)

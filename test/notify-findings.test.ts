@@ -20,6 +20,8 @@ const state: OnCallState = {
   sent: [],
   seen: {},
   found: {},
+  phones: {},
+  calls: null,
 }
 const task: TaskHealth = {
   product: 'finder',

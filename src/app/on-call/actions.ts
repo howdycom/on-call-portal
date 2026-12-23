@@ -1,7 +1,17 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { addCover, removeCover, removePerson, RuleError, savePerson, saveRotation } from '../../lib/on-call/changes.ts'
+import { callToTry } from '../../lib/on-call/calls.ts'
+import {
+  addCover,
+  removeCover,
+  removePerson,
+  removePhone,
+  RuleError,
+  savePerson,
+  savePhone,
+  saveRotation,
+} from '../../lib/on-call/changes.ts'
 import { shiftDay, SLOTS } from '../../lib/on-call/schedule.ts'
 import { whoAmI } from '../../lib/on-call/session.ts'
 import { changeOnCall, readOnCall } from '../../lib/on-call/store.ts'
@@ -78,4 +88,31 @@ export async function personAction(_: ActionResult, form: FormData): Promise<Act
 export async function removePersonAction(_: ActionResult, form: FormData): Promise<ActionResult> {
   const now = Date.now()
   return apply(form, (state, actor) => removePerson(state, text(form, 'id'), actor, shiftDay(now), now))
+}
+
+export async function phoneAction(_: ActionResult, form: FormData): Promise<ActionResult> {
+  const now = Date.now()
+  const request = { personId: text(form, 'id'), number: text(form, 'number'), timeZone: text(form, 'timeZone') }
+  return apply(form, (state, actor) => savePhone(state, request, actor, now))
+}
+
+export async function removePhoneAction(_: ActionResult, form: FormData): Promise<ActionResult> {
+  const now = Date.now()
+  return apply(form, (state, actor) => removePhone(state, text(form, 'id'), actor, now))
+}
+
+/** It only calls who asks, at the number that person saved, so it takes nothing from the form. */
+export async function tryCallAction(): Promise<ActionResult> {
+  const now = Date.now()
+  try {
+    const state = await readOnCall()
+    const { person } = await whoAmI(state)
+    if (!person) throw new RuleError('You are not in the on-call team.')
+    await callToTry(state, person, now)
+  } catch (error) {
+    if (error instanceof RuleError) return { error: error.message, done: 0 }
+    console.error('Could not make a call to try it', error)
+    return { error: 'The call could not be made. Try again.', done: 0 }
+  }
+  return { error: null, done: now }
 }

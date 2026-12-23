@@ -86,6 +86,33 @@ variable "slack_announcements_channel" {
   default     = null
 }
 
+variable "twilio_secrets" {
+  description = "The secrets with the account SID of Twilio, and the SID and the secret of an API key that can start calls."
+  type = object({
+    account = string
+    key     = string
+    secret  = string
+  })
+  default = null
+}
+
+variable "twilio_from" {
+  description = "The Twilio number that the calls come from, with + and the country code."
+  type        = string
+  default     = null
+}
+
+variable "phone_calls" {
+  description = "Whether the alerts in onCall.calls of the configuration call by phone after hours."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.phone_calls || (var.twilio_secrets != null && var.twilio_from != null && var.slack_token_secret != null)
+    error_message = "The calls need twilio_secrets, twilio_from and slack_token_secret."
+  }
+}
+
 variable "domain" {
   description = "An address of yours for the portal, such as oncall.example.com. Its domain has to be verified in Google first."
   type        = string

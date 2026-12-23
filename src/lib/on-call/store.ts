@@ -23,6 +23,8 @@ const EMPTY: OnCallState = {
   sent: [],
   seen: {},
   found: {},
+  phones: {},
+  calls: null,
 }
 
 /** The schedule, and which copy of it this is, so that writing can tell whether somebody else wrote in between. */

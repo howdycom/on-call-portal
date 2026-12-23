@@ -37,6 +37,8 @@ const state: OnCallState = {
   sent: [],
   seen: {},
   found: {},
+  phones: {},
+  calls: null,
 }
 const cover = (over: object) => ({
   slot: 'onCall' as const,

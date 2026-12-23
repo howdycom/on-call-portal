@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { generateKeyPairSync, sign } from 'node:crypto'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, test, vi } from 'vitest'
 import { schedule } from '../demo/company.mjs'
@@ -11,23 +10,13 @@ import { hasCopilot, mayAsk, QUESTIONS_PER_HOUR } from '../src/lib/copilot/quest
 import { refreshScope } from '../src/lib/data.ts'
 import { readOnCall } from '../src/lib/on-call/store.ts'
 import { claudeSays } from './support/claude.ts'
+import { AUDIENCE, signedIn, signInKeys } from './support/request.ts'
 
 /**
  * The real route, over the real sources of the portal. Only what is outside is made up: Acme, as in the demo, the sign-in of
  * Google and the API of Claude.
  */
 const NOW = Date.parse('2026-12-22T21:33:38Z')
-const AUDIENCE = '/projects/1/locations/here/services/portal'
-const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
-
-function signedIn(email: string) {
-  const seconds = NOW / 1000
-  const claims = { iss: 'https://cloud.google.com/iap', aud: AUDIENCE, iat: seconds, exp: seconds + 600, email }
-  const body = `${encode({ alg: 'ES256', kid: 'one' })}.${encode(claims)}`
-  const signature = sign('sha256', Buffer.from(body), { key: privateKey, dsaEncoding: 'ieee-p1363' })
-  return { 'x-goog-iap-jwt-assertion': `${body}.${signature.toString('base64url')}` }
-}
 
 interface Sent {
   model: string
@@ -44,11 +33,8 @@ function outside(address: string, init?: RequestInit): Response | null {
     sent.push(JSON.parse(String(init?.body)) as Sent)
     return (answers.shift() as () => Response)()
   }
-  if (address.startsWith('https://www.gstatic.com/iap/')) {
-    return Response.json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'one' }] })
-  }
   if (address.startsWith('http://metadata.google.internal/')) return Response.json({ access_token: 'token', expires_in: 3600 })
-  return null
+  return signInKeys(address)
 }
 
 beforeEach(() => {

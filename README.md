@@ -2,7 +2,7 @@
 
 What whoever is on call needs, in one place: what is broken and what to do, who is on it, what is live, how healthy it is, and how long pull requests take.
 
-It is for teams with a few products and one on-call rotation. It reads GitHub, Google Cloud and Slack, and says in plain words what is happening and what to do. The only thing it saves is the on-call schedule.
+It is for teams with a few products and one on-call rotation. It reads GitHub, Google Cloud and Slack, and says in plain words what is happening and what to do. The only thing it saves is the on-call schedule, with the phones of the team if you use the calls.
 
 [Howdy](https://howdy.com) built it to look after its own products. Nothing in the code depends on Howdy: your products, channels, guide and runbooks go in one file.
 
@@ -60,6 +60,21 @@ A product does not have to use all of it. What the portal cannot check, it says.
 - The portal can also send a direct message about the problems that it finds by itself. That is off until you turn it on. The rules are in `src/lib/on-call/found.ts`.
 - Nothing is sent until a lead confirms the order of the team.
 
+## Calls after hours
+
+With a [Twilio](https://www.twilio.com) number, the alerts that you choose also call by phone. It is off until you turn it on.
+
+![The calls after hours, with what calls and the phones of the team](assets/screenshots/calls-after-hours.png)
+
+- After hours is from 18:00 to 09:00 and the whole weekend, in the time zone of who is on call. You can change the hours.
+- Who is on call gets a call at once and another one 5 minutes later. After 10 minutes, it calls the backup. If somebody has no phone, or Twilio cannot call them, the call goes to the other person at once.
+- A 👀 or a ✅ in Slack from anybody stops the calls, and so does the recovery of the alert.
+- Each person adds their phone in Schedule and can ask for a call to try it. Leads can do it for the rest.
+- The portal warns when it cannot reach who is on call or the backup.
+- A silent phone does not ring. Save the number of the calls as a contact that can ring during Do Not Disturb.
+
+The rules are in `src/lib/on-call/calls.ts`, and [Put it on Google Cloud](docs/deploy.md#5-calls-after-hours) says how to connect it.
+
 ## Copilot
 
 With a key of the [Claude API](https://platform.claude.com), every page has a copilot. Ask it what is happening in your own words and in any language, or choose “Explain this” next to a problem or an alert.
@@ -86,7 +101,8 @@ Without a key there is no copilot, and the rest of the portal is the same. The d
 
 ## What it does not do
 
-- It does not call anyone, and a direct message in Slack may not wake somebody up. Keep your paging tool.
+- It only calls about alerts that arrive in Slack. If the portal, Slack or Twilio is down, nobody is called, so let something else watch the portal itself.
+- A call cannot be answered with a key. To take an alert, react to it in Slack.
 - It only checks services, tasks and databases on Google Cloud. For a product that runs elsewhere, it still has the releases, the pull requests, the health addresses and the alerts in Slack. Say what is missing in `missing`, and the portal shows it.
 - It does not know if a health address checks its database. It only says whether it answers.
 - It only reads repositories on GitHub. With a GitHub App, all of them have to be in one organization.
@@ -105,6 +121,12 @@ Without a key there is no copilot, and the rest of the portal is the same. The d
 ![The button of the copilot, and “Explain this” next to each problem](assets/screenshots/copilot-buttons.png)
 
 <img src="assets/screenshots/copilot-phone.png" alt="The copilot on a phone" width="390">
+
+### Calls after hours
+
+![Each person saves their phone, and can ask for a call to try it](assets/screenshots/calls-phone.png)
+
+<img src="assets/screenshots/calls-small-screen.png" alt="The calls after hours on a phone" width="390">
 
 ### On call now
 

@@ -41,6 +41,8 @@ export interface SlackAlert {
   at: number
   url: string
   recovered: boolean
+  /** Something to look at that did not reach the level of an alert. */
+  warning: boolean
   replies: number
   /** Slack ids of who reacted. An empty one is a person that Slack counted but did not name. */
   eyes: string[]
@@ -99,12 +101,12 @@ function shortTitle(text: string): string {
   return sentence.length > TITLE_LENGTH ? `${sentence.slice(0, TITLE_LENGTH - 1).trimEnd()}…` : sentence
 }
 
-function describe(text: string, sender: string): Pick<SlackAlert, 'key' | 'source' | 'title' | 'recovered'> | null {
+function describe(text: string, sender: string): Pick<SlackAlert, 'key' | 'source' | 'title' | 'recovered' | 'warning'> | null {
   const sentry = text.match(SENTRY)
   if (sentry) {
     const [, issue = '', name = ''] = sentry
     const message = text.match(CODE)?.[1]?.trim()
-    return { key: `sentry-${issue}`, source: 'Sentry', title: shortTitle(message || name), recovered: false }
+    return { key: `sentry-${issue}`, source: 'Sentry', title: shortTitle(message || name), recovered: false, warning: false }
   }
   const monitor = text.match(MONITOR)
   if (monitor) {
@@ -116,16 +118,18 @@ function describe(text: string, sender: string): Pick<SlackAlert, 'key' | 'sourc
       source: 'Datadog',
       title: shortTitle(title.replace(/^\s*\[[^\]]*\]\s*/, '')),
       recovered: state === 'Recovered',
+      warning: /^(?:Re-)?Warn/.test(state),
     }
   }
   const uptime = text.match(UPTIME)
   if (uptime) {
     const site = (uptime[2] as string).trim()
-    return { key: `uptime-${site}`, source: 'UptimeRobot', title: `${site} is down`, recovered: uptime[1] === 'resolved' }
+    const recovered = uptime[1] === 'resolved'
+    return { key: `uptime-${site}`, source: 'UptimeRobot', title: `${site} is down`, recovered, warning: false }
   }
   if (!/deploy/i.test(sender) || GOOD_NEWS.test(text)) return null
   const title = shortTitle(text.split('\n').find((line) => line.trim() !== '') ?? '')
-  return title ? { key: `other-${title}`, source: sender, title, recovered: false } : null
+  return title ? { key: `other-${title}`, source: sender, title, recovered: false, warning: false } : null
 }
 
 const textOf = (message: SlackHistoryMessage) => [...new Set(textsOf(message))].join('\n')

@@ -79,6 +79,20 @@ test('what one part names has to exist in the others', () => {
   )
 })
 
+test('the calls after hours need hours that make sense, and alerts that exist once', () => {
+  const calls = (over: object) => refused(changed((copy) => void Object.assign(copy.onCall.calls, over)))
+  assert.match(calls({ from: 9, to: 18 }), /onCall\.calls: After hours has to start later in the day than it ends/)
+  assert.match(calls({ from: 24 }), /onCall\.calls\.from: /)
+  assert.match(calls({ alerts: [] }), /onCall\.calls\.alerts: /)
+  assert.match(calls({ alerts: [{ alert: 'The shop is down', says: 'Hi' }] }), /alerts\.0\.alert: Write where it comes from and its id/)
+  assert.match(calls({ alerts: [{ alert: 'uptime-Shop', says: ' ' }] }), /alerts\.0\.says: /)
+  const twice = { alert: 'uptime-Shop', says: 'The shop is down' }
+  assert.match(calls({ alerts: [twice, twice] }), /onCall\.calls\.alerts: The alert uptime-Shop is twice\./)
+  assert.equal(parseSettings({ ...example, onCall: {} }, 'example').onCall.calls, null)
+  const { from, to } = parseSettings({ ...example, onCall: { calls: { alerts: [twice] } } }, 'example').onCall.calls ?? {}
+  assert.deepEqual([from, to], [18, 9])
+})
+
 const saved = (name: string, content: unknown) => {
   const file = path.join(process.cwd(), name)
   writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content))

@@ -31,6 +31,8 @@ const state: OnCallState = {
   sent: [],
   seen: {},
   found: {},
+  phones: {},
+  calls: null,
 }
 
 const message = (over: Partial<SlackHistoryMessage>, at = NOW - HOUR): SlackHistoryMessage => ({

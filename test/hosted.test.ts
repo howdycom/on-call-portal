@@ -76,6 +76,8 @@ const state: OnCallState = {
   sent: [],
   seen: {},
   found: {},
+  phones: {},
+  calls: null,
 }
 
 /** A bucket with one file, which refuses a write over an old copy as Cloud Storage does. */

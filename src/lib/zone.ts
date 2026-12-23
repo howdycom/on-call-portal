@@ -1,5 +1,13 @@
 const MINUTE = 60_000
 
+export function isZone(name: string): boolean {
+  try {
+    return name !== '' && Boolean(new Intl.DateTimeFormat('en-US', { timeZone: name }))
+  } catch {
+    return false
+  }
+}
+
 /** Minutes that a time zone is ahead of UTC at a moment. It changes during the year where clocks do. */
 export function offsetAt(time: number, zone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -26,6 +34,13 @@ export function momentOf(day: string, hour: number, zone: string): number {
 /** The day that it is in a zone at a moment, such as 2026-12-28. */
 export const dayIn = (time: number, zone: string): string =>
   new Date(time + offsetAt(time, zone) * MINUTE).toISOString().slice(0, 10)
+
+/** Whether the clocks of a zone are out of working hours, which is also the whole weekend. */
+export function isAfterHours(time: number, zone: string, { from, to }: { from: number; to: number }): boolean {
+  const clock = new Date(time + offsetAt(time, zone) * MINUTE)
+  const weekend = [0, 6].includes(clock.getUTCDay())
+  return weekend || clock.getUTCHours() >= from || clock.getUTCHours() < to
+}
 
 /** "America/New_York" as people say it: "New York time". */
 export const zoneLabel = (zone: string): string => {

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { SLACK_URL } from '../lib/config.ts'
-import { formatDayClock } from '../lib/format.ts'
+import { formatDayClock, list } from '../lib/format.ts'
+import { callAccess, withoutPhone } from '../lib/on-call/calls.ts'
 import { ROLE, type GuideLink, type Step } from '../lib/on-call/guide.ts'
 import { current, nameOf, personById, SLOT_LABEL, SLOTS } from '../lib/on-call/schedule.ts'
 import type { OnCallState, Person, Slot } from '../lib/on-call/types.ts'
@@ -55,6 +56,7 @@ export function Team({ state, me, now, short }: { state: OnCallState; me: Person
       </div>
     )
   }
+  const unreachable = callAccess() ? withoutPhone(state, now).map(({ name }) => name) : []
   return (
     <>
       <div className="bed products team">
@@ -91,6 +93,15 @@ export function Team({ state, me, now, short }: { state: OnCallState; me: Person
           )
         })}
       </div>
+      {unreachable.length > 0 ? (
+        <p className="team-note">
+          The calls after hours cannot reach {list(unreachable)}. Add the phone in the{' '}
+          <Link href="/on-call/schedule" className="link">
+            schedule
+          </Link>
+          .
+        </p>
+      ) : null}
       {state.confirmed ? null : (
         <p className="team-note">
           A lead still has to confirm this order in the{' '}

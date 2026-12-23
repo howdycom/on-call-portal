@@ -4,13 +4,16 @@ import { startTransition, useActionState, useEffect, useRef, useState, type Reac
 import {
   coverAction,
   personAction,
+  phoneAction,
   removePersonAction,
+  removePhoneAction,
   rotationAction,
+  tryCallAction,
   undoCoverAction,
   type ActionResult,
 } from '../app/on-call/actions.ts'
 import { addDays, dayLabel, rangeLabel, SLOT_LABEL, SLOTS } from '../lib/on-call/calendar.ts'
-import type { Cover, Day, Person, Role, Segment, Slot, Week } from '../lib/on-call/types.ts'
+import type { Cover, Day, Person, PhoneView, Role, Segment, Slot, Week } from '../lib/on-call/types.ts'
 
 const IDLE: ActionResult = { error: null, done: 0 }
 type Action = (state: ActionResult, form: FormData) => Promise<ActionResult>
@@ -28,7 +31,7 @@ function useSave(action: Action, onDone?: () => void) {
     const form = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter)
     startTransition(() => run(form))
   }
-  return { error: result.error, pending, submit }
+  return { error: result.error, done: result.done > 0, pending, submit }
 }
 
 const Problem = ({ text }: { text: string | null }) => (
@@ -523,7 +526,111 @@ function PersonForm({ person, version, onClose }: { person: Person | null; versi
   )
 }
 
-export function TeamList({ people, version, canEdit }: { people: Person[]; version: number; canEdit: boolean }) {
+/** The phones for the calls after hours. Each person has their own, and a lead can look after the rest. */
+export interface PhoneProps {
+  saved: Record<string, PhoneView>
+  me: string | null
+  /** When the portal calls, in words. */
+  hours: string
+  canTry: boolean
+}
+
+const zoneNames = (chosen: string) => [...new Set([chosen, ...Intl.supportedValuesOf('timeZone')])].sort()
+
+function PhoneForm({ person, phones, version, onClose }: { person: Person; phones: PhoneProps; version: number; onClose: () => void }) {
+  const saved = phones.saved[person.id]
+  const mine = person.id === phones.me
+  const zone = saved?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  const save = useSave(phoneAction, onClose)
+  const remove = useSave(removePhoneAction, onClose)
+  const attempt = useSave(tryCallAction)
+  return (
+    <Dialog title={mine ? 'Your phone' : `Phone of ${person.name}`} onClose={onClose}>
+      <p className="muted">Only for urgent alerts that nobody has taken, from {phones.hours}.</p>
+      <form onSubmit={save.submit} className="form">
+        <input type="hidden" name="version" value={version} />
+        <input type="hidden" name="id" value={person.id} />
+        <label>
+          Number, with the country code
+          <input
+            name="number"
+            type="tel"
+            className="input"
+            autoComplete={mine ? 'tel' : 'off'}
+            placeholder={saved ? `Saved, ends in ${saved.ends}` : '+1 555 010 0100'}
+            required={!saved}
+          />
+          <span className="form-hint">The portal only shows its last two digits.</span>
+        </label>
+        <label>
+          Time zone
+          <select name="timeZone" className="input" defaultValue={zone}>
+            {zoneNames(zone).map((name) => (
+              <option key={name} value={name}>
+                {name.replaceAll('_', ' ')}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Problem text={save.error ?? remove.error ?? attempt.error} />
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-main" disabled={save.pending}>
+            {save.pending ? 'Saving' : 'Save'}
+          </button>
+        </div>
+      </form>
+      {saved ? (
+        <div className="dialog-more phone-more">
+          {mine && phones.canTry ? (
+            <form onSubmit={attempt.submit}>
+              <button type="submit" className="btn-text" disabled={attempt.pending}>
+                Call me to try it
+              </button>
+              <span className="sub" role="status">
+                {attempt.done ? 'Calling you now' : ''}
+              </span>
+            </form>
+          ) : null}
+          <form onSubmit={remove.submit}>
+            <input type="hidden" name="version" value={version} />
+            <input type="hidden" name="id" value={person.id} />
+            <button type="submit" className="btn-text" disabled={remove.pending}>
+              Remove this phone
+            </button>
+          </form>
+        </div>
+      ) : null}
+    </Dialog>
+  )
+}
+
+function PhoneCell({ person, phones, version, canEdit }: { person: Person; phones: PhoneProps; version: number; canEdit: boolean }) {
+  const [open, setOpen] = useState(false)
+  const saved = phones.saved[person.id]
+  const ends = saved ? `Phone ends in ${saved.ends}` : null
+  if (!canEdit && person.id !== phones.me) return <span className="sub">{ends ?? 'No phone yet'}</span>
+  return (
+    <>
+      <button type="button" className="btn-text" onClick={() => setOpen(true)}>
+        {ends ?? 'Add phone'}
+        <span className="sr-only">, {person.name}</span>
+      </button>
+      {open ? <PhoneForm person={person} phones={phones} version={version} onClose={() => setOpen(false)} /> : null}
+    </>
+  )
+}
+
+export interface TeamProps {
+  people: Person[]
+  version: number
+  canEdit: boolean
+  phones?: PhoneProps | null
+}
+
+export function TeamList({ people, version, canEdit, phones }: TeamProps) {
   const [editing, setEditing] = useState<Person | 'new' | null>(null)
   return (
     <>
@@ -535,11 +642,14 @@ export function TeamList({ people, version, canEdit }: { people: Person[]; versi
               {person.lead ? <span className="you">Lead</span> : null}
               {person.slackId ? null : <span className="sub team-missing">No Slack ID yet, so messages cannot mention them</span>}
             </span>
-            {canEdit ? (
-              <button type="button" className="btn-text" onClick={() => setEditing(person)}>
-                Edit<span className="sr-only"> {person.name}</span>
-              </button>
-            ) : null}
+            <span className="team-side">
+              {phones ? <PhoneCell person={person} phones={phones} version={version} canEdit={canEdit} /> : null}
+              {canEdit ? (
+                <button type="button" className="btn-text" onClick={() => setEditing(person)}>
+                  Edit<span className="sr-only"> {person.name}</span>
+                </button>
+              ) : null}
+            </span>
           </li>
         ))}
       </ul>

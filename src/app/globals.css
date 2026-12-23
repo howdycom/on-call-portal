@@ -1609,6 +1609,25 @@ h3 {
   margin-left: 10px;
 }
 
+.team-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px 14px;
+}
+
+.phone-more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.phone-more .sub {
+  margin-left: 8px;
+}
+
 .dialog {
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);

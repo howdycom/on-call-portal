@@ -467,5 +467,10 @@ export function schedule(monday) {
     sent: [],
     seen: {},
     found: {},
+    phones: {
+      ada: { number: '+15550100142', timeZone: 'America/New_York' },
+      linus: { number: '+15550100177', timeZone: 'Europe/Berlin' },
+    },
+    calls: null,
   }
 }

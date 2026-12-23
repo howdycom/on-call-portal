@@ -109,8 +109,26 @@ The id of a channel is at the end of its details in Slack, and starts with C or 
 | --- | --- |
 | `handoverHour` | The hour at which turns change, on Mondays. 9 by default |
 | `firstLead` | `name` and `email` of who can add the rest of the team. It is only used while there is no team |
+| `calls` | What also [calls by phone](../README.md#calls-after-hours) after hours. Without it, the portal has no calls and asks for no phones |
 
-The team and its turns are not here. They are changed in the portal, in Schedule.
+The team, its turns and its phones are not here. They are changed in the portal, in Schedule.
+
+```json
+"calls": {
+  "from": 18,
+  "to": 9,
+  "alerts": [
+    { "alert": "uptime-Acme Shop", "says": "The shop is down" },
+    { "alert": "datadog-8801", "says": "Payments are too slow" }
+  ]
+}
+```
+
+| Field | What it is |
+| --- | --- |
+| `from`, `to` | When the day ends and when it starts, in the time zone of who is on call. 18 and 9 by default. The whole weekend counts too |
+| `alert` | Which one: `datadog-` and the number of the monitor, `uptime-` and the name of the monitor in UptimeRobot, or `sentry-` and the number of the issue. It has to arrive in one of the `alertChannels` |
+| `says` | What the call says, in English. The text of the alert is never read aloud |
 
 ## The guide
 
@@ -143,7 +161,11 @@ Terraform sets these on the server. On a computer, put the ones you need in `.en
 | `ON_CALL_SLACK_DM` | `off` stops the direct messages |
 | `ON_CALL_SLACK_DM_FINDINGS` | `on` also tells the problems that the portal finds by itself |
 | `ON_CALL_SLACK_CHANNEL` | The id of a channel. It turns on the Monday announcement there, and the personal reminders |
+| `ON_CALL_CALLS` | `on` turns on the calls after hours. They also need the token of Slack, the four values of Twilio, and `onCall.calls` in the configuration |
+| `ON_CALL_TWILIO_ACCOUNT` | The SID of the Twilio account, which starts with AC |
+| `ON_CALL_TWILIO_KEY`, `ON_CALL_TWILIO_SECRET` | The SID and the secret of an API key of that account |
+| `ON_CALL_TWILIO_FROM` | The Twilio number that the calls come from, with + and the country code |
 | `ANTHROPIC_API_KEY` | The key of the [copilot](../README.md#copilot). With it, everybody who can open the portal has the copilot |
 | `IAP_AUDIENCE` | Which Google sign-in to trust. Only for the server |
 
-If you connect Slack on your computer while the hosted portal is running, set `ON_CALL_SLACK_DM=off`, so that nobody gets each message twice.
+If you connect Slack on your computer while the hosted portal is running, set `ON_CALL_SLACK_DM=off`, so that nobody gets each message twice. Leave `ON_CALL_CALLS` out there too.

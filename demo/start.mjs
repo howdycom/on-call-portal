@@ -32,6 +32,8 @@ const portal = spawn(
       ON_CALL_SLACK_TOKEN: 'demo',
       // Empty, or Next takes the one in the .env of this folder. The copilot needs Claude, which the demo does not reach.
       ANTHROPIC_API_KEY: '',
+      ON_CALL_CALLS: '',
+      ON_CALL_TWILIO_SECRET: '',
     },
   },
 )
