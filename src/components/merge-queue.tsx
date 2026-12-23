@@ -1,0 +1,127 @@
+import { Suspense, type ReactNode } from 'react'
+import type { ProductConfig } from '../lib/config.ts'
+import { getReleases, getStage } from '../lib/data.ts'
+import { formatNumber, plural } from '../lib/format.ts'
+import { pauseOf } from '../lib/merge-queue.ts'
+import { getMergeQueue } from '../lib/sources/merge-queue.ts'
+import type { MergeQueue, QueuedPull, Snapshot } from '../lib/types.ts'
+import { Ago, Badge, Out, Section, StatusIcon, Unavailable } from './ui.tsx'
+
+/** The rest stays folded, so that the queue does not push the page down. */
+const SHOWN = 5
+
+function Pull({ pull, children }: { pull: QueuedPull; children: ReactNode }) {
+  return (
+    <div className="queue-pull">
+      <Out href={pull.url}>{pull.title}</Out>
+      <p className="sub">
+        #{pull.number}
+        {pull.author ? `, by ${pull.author}` : ''}. {children}
+      </p>
+    </div>
+  )
+}
+
+const Pulls = ({ pulls, from }: { pulls: QueuedPull[]; from: number }) => (
+  <ol className="queue-list" start={from}>
+    {pulls.map((pull, index) => (
+      <li key={pull.number}>
+        <span className="queue-place">{from + index}</span>
+        <Pull pull={pull}>{pull.reason}</Pull>
+      </li>
+    ))}
+  </ol>
+)
+
+function InOrder({ queue: { merging, next, skipped }, now }: { queue: MergeQueue; now: number }) {
+  const rest = next.slice(SHOWN)
+  return (
+    <>
+      {merging ? (
+        <div className="queue-now">
+          <Badge tone="info">Has the turn</Badge>
+          <Pull pull={merging}>
+            {merging.since ? (
+              <>
+                Started <Ago time={merging.since} now={now} />
+              </>
+            ) : null}
+          </Pull>
+        </div>
+      ) : (
+        <p className="muted">{next.length > 0 ? 'Nobody has the turn right now.' : 'Nothing is waiting to merge.'}</p>
+      )}
+      {next.length > 0 ? <Pulls pulls={next.slice(0, SHOWN)} from={1} /> : null}
+      {rest.length > 0 ? (
+        <details className="fold">
+          <summary>{formatNumber(rest.length)} more after these</summary>
+          <Pulls pulls={rest} from={SHOWN + 1} />
+        </details>
+      ) : null}
+      {skipped.length > 0 ? (
+        <details className="fold">
+          <summary>{plural(skipped.length, 'pull request')} marked as ready but passed over</summary>
+          <ul className="queue-list">
+            {skipped.map((pull) => (
+              <li key={pull.number}>
+                <Pull pull={pull}>{pull.reason}</Pull>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </>
+  )
+}
+
+const dataOf = <T,>(snapshot: Snapshot<T>): T | null => (snapshot.state === 'ok' ? snapshot.data : null)
+
+async function Queue({ product: { id, name }, now }: { product: ProductConfig; now: number }) {
+  const [queue, releases, stage] = await Promise.all([getMergeQueue(id) as Promise<Snapshot<MergeQueue>>, getReleases(id), getStage(id)])
+  if (queue.state === 'error') return <Unavailable what={`the merge queue of ${name}`} detail={queue.error} />
+  const pause = pauseOf(dataOf(releases), dataOf(stage))
+  return (
+    <article className="card queue">
+      <header>
+        <h3>{name}</h3>
+        <span className="updated">
+          Updated <Ago time={queue.at} now={now} />
+        </span>
+      </header>
+      {pause ? (
+        <p className="paused">
+          <StatusIcon tone="info" />
+          <span>
+            {pause.detail}. {pause.url ? <Out href={pause.url}>See why</Out> : null}
+          </span>
+        </p>
+      ) : null}
+      <InOrder queue={queue.data} now={now} />
+    </article>
+  )
+}
+
+/** Which one has the turn and what goes in after it. A long queue takes a while to read, so nothing else waits for it. */
+export function MergeQueues({ products, now }: { products: ProductConfig[]; now: number }) {
+  const queues = products.filter((product) => product.mergeQueue)
+  if (queues.length === 0) return null
+  return (
+    <Section id="queue" title="Merge queue" note="One at a time: the most urgent first, and then the oldest.">
+      <div className="queues">
+        {queues.map((product) => (
+          <Suspense
+            key={product.id}
+            fallback={
+              <div className="card queue" role="status">
+                <h3>{product.name}</h3>
+                <p className="muted">Reading the queue. A long one takes about 15 seconds.</p>
+              </div>
+            }
+          >
+            <Queue product={product} now={now} />
+          </Suspense>
+        ))}
+      </div>
+    </Section>
+  )
+}

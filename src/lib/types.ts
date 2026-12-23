@@ -33,7 +33,13 @@ export interface ReleaseInfo {
   releases: Release[]
   failedAttempts: Release[]
   waiting: { total: number; oldestAt: string | null; changes: WaitingChange[]; url: string }
-  lock: { locked: boolean; detail: string; url: string | null }
+  lock: {
+    locked: boolean
+    detail: string
+    url: string | null
+    /** When the last lock let go, if the way of releasing keeps a record of it. */
+    openSince?: string | null
+  }
 }
 
 export interface StageStep {
@@ -139,6 +145,29 @@ export interface OpenPull {
   reason: string
 }
 
+/** A pull request in a merge queue, with why it has that place or why it cannot go in. */
+export interface QueuedPull {
+  number: number
+  title: string
+  url: string
+  author: string | null
+  reason: string
+}
+
+export interface MergeQueue {
+  product: ProductId
+  /** The one that has the turn, and since when. */
+  merging: (QueuedPull & { since: string | null }) | null
+  /** The ones that can go in, in the order in which the queue will take them. */
+  next: QueuedPull[]
+  /** The ones that the queue passes over until somebody fixes them. */
+  skipped: QueuedPull[]
+  /** Since when something could have been merged. Null when nothing waits. */
+  waitingSince: string | null
+  lastMergeAt: string | null
+  url: string
+}
+
 export interface MergedPull {
   product: ProductId
   number: number
@@ -164,7 +193,7 @@ export interface Gap {
   detail: string
 }
 
-export type FindingKind = 'site' | 'service' | 'errors' | 'task' | 'database' | 'release' | 'stage'
+export type FindingKind = 'site' | 'service' | 'errors' | 'task' | 'database' | 'release' | 'stage' | 'queue'
 
 export interface Finding {
   id: string

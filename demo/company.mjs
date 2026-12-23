@@ -45,6 +45,30 @@ const TITLES = {
   ],
 }
 
+const READY = 'ready to merge'
+const IN_TURN = 'merge-queue: processing'
+const able = { reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', checks: 'SUCCESS' }
+/** The open pull requests that are in a merge queue, by their place in the list of open ones. */
+const QUEUED = {
+  'acme/shop': {
+    0: { ...able, queued: true },
+    1: { ...able, queued: true, labels: ['bug'] },
+    2: { ...able, queued: true, title: '[SHOP-418] Remember the last address at checkout' },
+    3: { ...able, queued: true, checks: 'FAILURE' },
+    4: { ...able, queued: true, title: '[TECH] Update the payment library' },
+    5: { ...able, queued: true, mergeable: 'CONFLICTING' },
+    6: { ...able, queued: true, title: '[SHOP-422] Load the product photos faster' },
+    7: { ...able, queued: true, labels: ['checkout'] },
+    8: { ...able, queued: true, author: 'dependabot', title: 'Update 6 libraries' },
+  },
+  'acme/finder': {
+    0: { ...able, queued: true, turnAt: 14, title: '[FND-97] Rank new products higher' },
+    1: { ...able, queued: true, title: '[FND-102] Search by color' },
+    2: { ...able, queued: true },
+    4: { ...able, queued: true, reviewDecision: 'REVIEW_REQUIRED' },
+  },
+}
+
 /** A zip with one file and no compression, which is how GitHub hands over what a run saved. */
 export function zipOf(name, text) {
   const content = Buffer.from(text)
@@ -215,9 +239,24 @@ export function company(now) {
         reviewDecision: pick(['APPROVED', 'REVIEW_REQUIRED', 'REVIEW_REQUIRED', 'CHANGES_REQUESTED'], repo, index, 'review'),
         mergeable: index % 6 === 5 ? 'CONFLICTING' : 'MERGEABLE',
         checks: index % 7 === 3 ? 'FAILURE' : 'SUCCESS',
+        ...QUEUED[repo]?.[index],
       })),
     ]),
   )
+
+  /** A pull request as the merge queue sees it. It was marked as ready a while after its approval. */
+  const queueNode = (repo, change) => {
+    const { labels = [], turnAt = null } = change
+    const label = (name, time) => ({ __typename: 'LabeledEvent', createdAt: iso(time), label: { name } })
+    const readyAt = now - 70 * MINUTE
+    return {
+      ...pullNode(repo, change),
+      labels: { nodes: [READY, ...labels, ...(turnAt ? [IN_TURN] : [])].map((name) => ({ name })) },
+      reviews: { nodes: [{ submittedAt: iso(readyAt - 20 * MINUTE) }] },
+      timelineItems: { nodes: [label(READY, readyAt), ...(turnAt ? [label(IN_TURN, now - turnAt * MINUTE)] : [])] },
+      commits: { nodes: [{ commit: { committedDate: iso(change.readyAt), statusCheckRollup: { state: change.checks } } }] },
+    }
+  }
 
   function search(q) {
     const repo = q.match(/repo:(\S+)/)[1]
@@ -231,7 +270,17 @@ export function company(now) {
     return { pageInfo: { hasNextPage: false, endCursor: null }, nodes: found.map((change) => pullNode(repo, change)) }
   }
 
+  function queueOf({ owner, name }) {
+    const repo = `${owner}/${name}`
+    const nodes = openChanges[repo].filter((change) => change.queued)
+    return {
+      repository: { ref: { target: { committedDate: iso(changes[repo][0].mergedAt) } }, object: { text: '{}' } },
+      search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: nodes.map((change) => queueNode(repo, change)) },
+    }
+  }
+
   function graphql({ query, variables }) {
+    if (query.includes('merge-queue-state')) return queueOf(variables)
     if (query.includes('issueOrPullRequest')) {
       const repo = `${variables.owner}/${variables.name}`
       const change = [...changes[repo], ...openChanges[repo]].find((item) => item.number === variables.number)
@@ -239,6 +288,7 @@ export function company(now) {
     }
     if (query.includes('pullRequests(states:OPEN')) return { repository: { pullRequests: { nodes: [release] } }, search: { nodes: [] } }
     if (query.includes('contexts(')) {
+      const pull = openChanges[`${variables.owner}/${variables.name}`].find((change) => change.number === variables.number)
       const nodes = Array.from({ length: 24 }, (_, index) => ({
         __typename: 'CheckRun',
         databaseId: index + 1,
@@ -247,6 +297,7 @@ export function company(now) {
         conclusion: 'SUCCESS',
         isRequired: true,
       }))
+      if (pull?.checks === 'FAILURE') Object.assign(nodes[0], { name: 'End-to-end tests', conclusion: 'FAILURE' })
       const contexts = { pageInfo: { hasNextPage: false, endCursor: null }, nodes }
       return { repository: { pullRequest: { commits: { nodes: [{ commit: { statusCheckRollup: { contexts } } }] } } } }
     }
@@ -292,7 +343,7 @@ export function company(now) {
     }
     const [, from, to] = rest.match(/^compare\/(.+?)\.\.\.(.+)$/) ?? []
     if (from) return compare(repo, from, to)
-    if (rest === 'pulls') return [{ number: release.number, html_url: release.url }]
+    if (rest === 'pulls') return [{ number: release.number, html_url: release.url, state: 'open', closed_at: null }]
     if (rest === 'releases') return studioReleases.slice(0, Number(query.get('per_page')))
     if (rest === 'actions/artifacts') return { artifacts: [] }
     if (rest === 'actions/artifacts/1/zip') {

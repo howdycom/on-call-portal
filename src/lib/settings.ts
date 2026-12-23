@@ -52,6 +52,33 @@ const direct = z.strictObject({
   lockStatus: text.default('deploy-lock'),
 })
 
+const isPattern = (value: string) => {
+  try {
+    return new RegExp(value, 'i') instanceof RegExp
+  } catch {
+    return false
+  }
+}
+const pattern = text.refine(isPattern, 'Write a regular expression, such as ^\\[HOTFIX\\].')
+
+/**
+ * The merge queue of howdycom/merge-queue, which takes one pull request at a time. These are the inputs of that action that
+ * decide the order, with its same defaults, so change both together.
+ */
+const mergeQueue = z.strictObject({
+  readyLabel: text.default('ready to merge'),
+  processingLabel: text.default('merge-queue: processing'),
+  /** The labels that go first, the most urgent one at the beginning. */
+  tier1Labels: z.array(text).default(['bug']),
+  tier1TitleRegex: pattern.default('^\\[HOTFIX\\]'),
+  tier2TitleRegex: pattern.default('^\\[HCP-'),
+  deprioritizedTitleRegex: pattern.default('^\\[TECH\\]'),
+  deprioritizedAuthors: z.array(text).default(['dependabot']),
+  blockLabels: z.array(text).default(['dont merge', 'do not merge']),
+  /** Whether the queue passes over a pull request when a check that it needs failed. Otherwise that one gets its turn too. */
+  evictOnRequiredFail: z.boolean().default(false),
+})
+
 const product = z.strictObject({
   id,
   name: text,
@@ -67,6 +94,7 @@ const product = z.strictObject({
     .default(null),
   databases: z.strictObject({ project: text, instances: z.array(text).min(1) }).nullable().default(null),
   endpoints: z.array(z.strictObject({ name: text, url: address })).default([]),
+  mergeQueue: mergeQueue.nullable().default(null),
   /** What the portal cannot read about this product, said wherever it would be shown. */
   missing: text.nullable().default(null),
   /** When a release opens. They follow the schedules of the release workflows, so change both together. */
@@ -122,6 +150,8 @@ const guide = z.strictObject({
 
 /** The portal opens one of these for each problem that it finds, so all of them have to be in the guide. */
 export const NEEDED_CASES = ['site-down', 'new-error', 'release-failed', 'background'] as const
+/** Only needed when a product has a merge queue. */
+export const QUEUE_CASE = 'merge-queue'
 
 const repeated = (names: string[]) => names.filter((name, index) => names.indexOf(name) !== index)
 
@@ -185,7 +215,8 @@ const settings = z
     }
     const cases = value.guide.cases.map((item) => item.id)
     for (const name of repeated(cases)) wrong(['guide', 'cases'], `Two cases have the id ${name}.`)
-    for (const name of NEEDED_CASES) if (!cases.includes(name)) wrong(['guide', 'cases'], `The case ${name} is missing.`)
+    const needed = value.products.some((item) => item.mergeQueue) ? [...NEEDED_CASES, QUEUE_CASE] : NEEDED_CASES
+    for (const name of needed) if (!cases.includes(name)) wrong(['guide', 'cases'], `The case ${name} is missing.`)
     for (const name of repeated(value.onCall.calls?.alerts.map((item) => item.alert) ?? [])) {
       wrong(['onCall', 'calls', 'alerts'], `The alert ${name} is twice.`)
     }
@@ -197,6 +228,7 @@ const settings = z
 
 export type Settings = z.infer<typeof settings>
 export type ProductSettings = Settings['products'][number]
+export type QueueSettings = NonNullable<ProductSettings['mergeQueue']>
 export type ReleaseSettings<Style extends string> = Extract<ProductSettings['release'], { style: Style }>
 
 /** Reads a configuration, or says everything that is wrong with it at once. */

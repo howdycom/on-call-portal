@@ -1,6 +1,7 @@
 import { type ProductConfig } from './config.ts'
 import { getAlerts, getHealth, getReleases, getStage } from './data.ts'
 import { freshness } from './scope.ts'
+import { glanceAtMergeQueue } from './sources/merge-queue.ts'
 import { assess, groupGaps, sortFindings } from './status.ts'
 
 /** Everything the pages that say how production is have in common. */
@@ -8,12 +9,20 @@ export async function loadOverview(products: ProductConfig[]) {
   const [slack, ...loaded] = await Promise.all([
     getAlerts(),
     ...products.map(async (product) => {
-      const [health, releases, stage] = await Promise.all([getHealth(product.id), getReleases(product.id), getStage(product.id)])
-      return { product, health, releases, stage }
+      const [health, releases, stage, queue] = await Promise.all([
+        getHealth(product.id),
+        getReleases(product.id),
+        getStage(product.id),
+        glanceAtMergeQueue(product.id),
+      ])
+      return { product, health, releases, stage, queue }
     }),
   ])
   const now = Date.now()
-  const results = loaded.map((item) => ({ ...item, ...assess(item.product.id, item.health, item.releases, item.stage, now) }))
+  const results = loaded.map((item) => ({
+    ...item,
+    ...assess(item.product.id, item.health, item.releases, item.stage, item.queue, now),
+  }))
   const findings = sortFindings(results.flatMap((result) => result.findings))
   return {
     now,

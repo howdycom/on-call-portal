@@ -58,7 +58,7 @@ test('open pull requests go from the oldest to the newest, ten at a time and by 
   assert.match(rows(page)[0] ?? '', /^Pull 11Studio #11, by betoReviewNeeds review13 days ago/)
   const list = under(page, 'Longest open')
   assert.match(wordsOf(list), /1 pull request opened by bots not listed\..*All 13Review 12Author 0Merge 1/)
-  assert.match(wordsOf(list), /Studio: Paused by a release\. See whyFinder: Paused by a release\./)
+  assert.match(wordsOf(list), /Studio: Paused by a release\. See why/)
   assert.equal(getByRole(list, 'link', { name: 'Show all 13' }).getAttribute('href'), '/pulls?all=1')
 
   const every = await serve(<PullsPage {...search({ product: 'studio', all: '1' })} />)

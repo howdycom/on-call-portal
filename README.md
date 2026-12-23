@@ -40,11 +40,11 @@ When it looks right, [put it on Google Cloud](docs/deploy.md) with Terraform, be
 
 | Page | What it says | Where it comes from |
 | --- | --- | --- |
-| Home | How each product is, who is on it this week, and what needs attention | The rules in `src/lib/status.ts`, over everything below except pull requests |
+| Home | How each product is, who is on it this week, and what needs attention | The rules in `src/lib/status.ts`, over everything below. Of the pull requests, only a merge queue that does not move |
 | On call | What is failing now, who leads it and what to do. Also the guide for each case, and the schedule | The schedule, the guide of your configuration, and the reactions in Slack |
 | Releases | What is live, what goes out next, what stops it, and in which release a pull request went out | GitHub Actions, pull requests and releases |
 | Health | Services, scheduled tasks, health checks and databases | Cloud Run, Cloud Scheduler, Cloud SQL, Cloud Monitoring, and your health addresses |
-| Pull requests | How long changes take to reach production, and what each open one waits for | GitHub. Bots are left out of the times |
+| Pull requests | Which pull request has the turn in the merge queue, what goes in next and why, how long changes take to reach production, and what each open one waits for | GitHub, and [howdycom/merge-queue](https://github.com/howdycom/merge-queue) for the queue. Bots are left out of the times |
 
 A product does not have to use all of it. What the portal cannot check, it says.
 
@@ -150,7 +150,7 @@ Without a key there is no copilot, and the rest of the portal is the same. The d
 
 ### Pull requests
 
-![Time from review to production and how long open pull requests have waited](assets/screenshots/pull-requests.png)
+![The merge queue of each product, and the time from review to production](assets/screenshots/pull-requests.png)
 
 ## Contributing
 

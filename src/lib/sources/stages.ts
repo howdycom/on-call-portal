@@ -13,6 +13,7 @@ import {
 } from '../stage.ts'
 import type { ReleaseSettings } from '../settings.ts'
 import type { ProductId, ReleaseStage } from '../types.ts'
+import { newestChecks, readChecks, type CheckNode } from './checks.ts'
 import {
   artifactJson,
   checkReason,
@@ -40,17 +41,6 @@ async function runFacts(repo: string, run: WorkflowRun): Promise<RunFacts> {
   }
 }
 
-interface CheckNode {
-  __typename: string
-  databaseId?: number
-  name?: string
-  context?: string
-  status?: string
-  conclusion?: string | null
-  state?: string
-  isRequired: boolean
-}
-
 interface ReleasePullNode {
   number: number
   url: string
@@ -60,39 +50,12 @@ interface ReleasePullNode {
   reviewDecision: string | null
 }
 
-interface CheckPage {
-  repository: {
-    pullRequest: {
-      commits: {
-        nodes: {
-          commit: {
-            statusCheckRollup: {
-              contexts: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: CheckNode[] }
-            } | null
-          }
-        }[]
-      }
-    }
-  }
-}
-
 const PASSED = new Set(['SUCCESS', 'NEUTRAL'])
 const UNFINISHED = new Set(['PENDING', 'EXPECTED'])
 
-/** GitHub lists every attempt of a check, so only the newest one of each name counts. */
+/** What the checks of a release say, counting only the newest attempt of each one. */
 export function summarizeChecks(nodes: CheckNode[]): Omit<CheckFacts, 'firstFailure'> & { firstFailedId: number | null } {
-  const newest = new Map<string, CheckNode>()
-  for (const node of nodes) {
-    const name = node.name ?? node.context ?? ''
-    const known = newest.get(name)
-    if (!known || (node.databaseId ?? 0) >= (known.databaseId ?? 0)) newest.set(name, node)
-  }
-  const checks = [...newest.entries()].map(([name, node]) => ({
-    name,
-    node,
-    outcome:
-      node.__typename === 'CheckRun' ? (node.status === 'COMPLETED' ? (node.conclusion ?? '') : 'PENDING') : (node.state ?? ''),
-  }))
+  const checks = newestChecks(nodes)
   const failed = checks.filter(
     ({ outcome }) => !PASSED.has(outcome) && !UNFINISHED.has(outcome) && outcome !== 'SKIPPED' && outcome !== 'STALE',
   )
@@ -104,19 +67,8 @@ export function summarizeChecks(nodes: CheckNode[]): Omit<CheckFacts, 'firstFail
   }
 }
 
-const CHECKS = `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{databaseId name status conclusion isRequired(pullRequestNumber:$number)} ... on StatusContext{context state isRequired(pullRequestNumber:$number)}}}}}}}}}}`
-
 async function pullChecks(repo: string, number: number): Promise<CheckFacts> {
-  const [owner, name] = repo.split('/')
-  const nodes: CheckNode[] = []
-  let after: string | null = null
-  do {
-    const page: CheckPage = await graphql<CheckPage>(CHECKS, { owner, name, number, after })
-    const contexts = page.repository.pullRequest.commits.nodes[0]?.commit.statusCheckRollup?.contexts
-    nodes.push(...(contexts?.nodes ?? []))
-    after = contexts?.pageInfo.hasNextPage ? contexts.pageInfo.endCursor : null
-  } while (after)
-  const { firstFailedId, ...counts } = summarizeChecks(nodes)
+  const { firstFailedId, ...counts } = summarizeChecks(await readChecks(repo, number))
   return { ...counts, firstFailure: firstFailedId ? await checkReason(repo, firstFailedId) : null }
 }
 

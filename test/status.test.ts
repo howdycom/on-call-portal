@@ -3,6 +3,7 @@ import { test } from 'vitest'
 import {
   assess,
   inPlainWords,
+  queueFinding,
   releaseFindings,
   serviceFindings,
   sortFindings,
@@ -12,6 +13,7 @@ import {
   type Standing,
 } from '../src/lib/status.ts'
 import { ago, broken, endpoint, finding, health, NOW, ok, release, releaseInfo, service, stage, task } from './support/fixtures.ts'
+import { mergeQueue, queuedPull } from './support/queue.ts'
 
 test('a service that could not start is a problem, with its errors or without them', () => {
   const failing = service({ ready: false }, [[100, 50]])
@@ -77,23 +79,23 @@ test('the worst comes first, then the newest, and what has no date keeps its pla
 test('what could not be read is said, and what is old is said too', () => {
   const nothing = broken('No access')
   const all = { endpoints: nothing, services: nothing, tasks: nothing, databases: nothing }
-  const unread = assess('studio', health(all), nothing, nothing, NOW)
+  const unread = assess('studio', health(all), nothing, nothing, null, NOW)
   assert.deepEqual([unread.sites, unread.findings, unread.gaps.length, unread.state], [null, [], 6, 'unknown'])
-  const old = assess('studio', health({ tasks: ok(null, 'Too slow'), services: ok(null) }), ok(releaseInfo()), ok(stage()), NOW)
+  const old = assess('studio', health({ tasks: ok(null, 'Too slow'), services: ok(null) }), ok(releaseInfo()), ok(stage()), null, NOW)
   assert.deepEqual(old.gaps, [{ product: 'studio', source: 'scheduled tasks', detail: 'Too slow' }])
 })
 
 test('a failed release is told once, with the reason that its stage gives', () => {
   const failed = ok(stage({ state: 'failed', title: 'The deploy failed', detail: 'No access.' }))
   const releases = ok(releaseInfo({ releases: [release({ result: 'failure' })] }))
-  const both = assess('studio', health({ tasks: ok([task({ failingStreak: 4 })]) }), releases, failed, NOW)
+  const both = assess('studio', health({ tasks: ok([task({ failingStreak: 4 })]) }), releases, failed, null, NOW)
   assert.deepEqual(
     both.findings.map(({ kind }) => kind),
     ['release', 'task'].sort((a) => (a === 'task' ? -1 : 1)),
   )
   assert.match(both.findings.find(({ kind }) => kind === 'release')?.detail ?? '', /^No access\./)
   assert.equal(both.state, 'problem')
-  const only = assess('studio', health(), ok(releaseInfo()), failed, NOW)
+  const only = assess('studio', health(), ok(releaseInfo()), failed, null, NOW)
   assert.deepEqual([only.state, only.findings.map(({ title }) => title)], ['check', ['The deploy failed']])
 })
 
@@ -138,4 +140,59 @@ test('what fails in a product reads without technical names', () => {
   assert.equal(inPlainWords(standing({ sites: null, state: 'unknown' })), 'It could not be checked. No problems in what was checked.')
   assert.equal(inPlainWords(standing({ sites: [endpoint({ up: false })], state: 'problem' })), 'Not answering: Web.')
   assert.equal(inPlainWords(standing()), 'It is up, and nothing is failing.')
+})
+
+test('a merge queue where something could go in, and nothing did for 3 hours, needs a look', () => {
+  const calm = { releases: releaseInfo({ releases: [] }), stage: stage(), readAt: NOW }
+  const told = (queue: object, over: Partial<typeof calm> = {}) => {
+    const { releases, stage: next, readAt } = { ...calm, ...over }
+    return queueFinding(mergeQueue({ next: [queuedPull(8)], waitingSince: ago(9), lastMergeAt: ago(4), ...queue }), releases, next, readAt)
+  }
+  assert.deepEqual(told({}), {
+    id: 'queue-shop',
+    kind: 'queue',
+    product: 'shop',
+    severity: 'warning',
+    title: 'The merge queue is not moving',
+    detail: '1 pull request waits, and none of them got the turn.',
+    since: ago(4),
+    url: 'https://github.test/queue',
+    linkLabel: 'Open the queue',
+  })
+  const merging = { ...queuedPull(7), since: ago(5) }
+  const stuck = told({ merging, next: [queuedPull(8), queuedPull(9)], lastMergeAt: null })
+  assert.deepEqual(
+    [stuck?.detail, stuck?.since, stuck?.url, stuck?.linkLabel],
+    ['#7 has the turn and does not go in, and 2 pull requests wait behind it.', ago(9), 'https://github.test/pull/7', 'Open #7'],
+  )
+  assert.equal(told({ merging, next: [] })?.detail, '#7 has the turn and does not go in.')
+
+  // It moves, or nothing waits, or not for long enough.
+  assert.equal(told({ lastMergeAt: ago(2.9) }), null)
+  assert.equal(told({ waitingSince: null }), null)
+  assert.equal(told({ waitingSince: ago(1) }), null)
+  assert.equal(told({}, { readAt: NOW - 2 * 3_600_000 }), null)
+  // A release holds it on purpose, or let it go a while ago.
+  const lock = { locked: true, detail: 'Paused by a release', url: null }
+  assert.equal(told({}, { releases: releaseInfo({ lock }) }), null)
+  assert.equal(told({}, { stage: stage({ pausesMerges: true }) }), null)
+  const open = { locked: false, detail: 'Merges are open', url: null, openSince: ago(1) }
+  assert.equal(told({}, { releases: releaseInfo({ releases: [], lock: open }) }), null)
+  assert.equal(told({}, { releases: releaseInfo({ releases: [release({ finishedAt: ago(1) })] }) }), null)
+  assert.equal(told({}, { releases: releaseInfo({ releases: [release({ startedAt: ago(1), finishedAt: null })] }) }), null)
+})
+
+test('the queue of a product counts among its problems, and not among what is checked of production', () => {
+  const calm = [health(), ok(releaseInfo({ releases: [] })), ok(stage())] as const
+  const stalled = ok(mergeQueue({ product: 'finder', next: [queuedPull(8)], waitingSince: ago(9) }))
+  const slow = assess('finder', ...calm, stalled, NOW)
+  assert.deepEqual([slow.findings.map(({ id }) => id), slow.gaps], [['queue-finder'], []])
+  assert.equal(inPlainWords(slow), 'It is up. Its merge queue is not moving.')
+  const unread = assess('finder', ...calm, broken('No access'), NOW)
+  assert.deepEqual(unread.gaps, [{ product: 'finder', source: 'the merge queue', detail: 'No access' }])
+  assert.deepEqual([unread.state, unread.findings], ['clear', []])
+  const [healthy, releases] = calm
+  for (const [first, second] of [[broken('No access'), ok(stage())], [releases, broken('No access')]] as const) {
+    assert.deepEqual(assess('finder', healthy, first, second, stalled, NOW).findings, [], 'without the release, a pause would look like a stop')
+  }
 })

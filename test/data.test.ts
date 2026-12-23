@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { rm } from 'node:fs/promises'
 import { beforeEach, test, vi } from 'vitest'
+import { connect } from '../demo/network.mjs'
 import type { ReleaseInfo, ReleaseStage } from '../src/lib/types.ts'
 
 const source = vi.hoisted(() => {
@@ -27,6 +28,7 @@ vi.mock('../src/lib/sources/slack.ts', () => ({ loadAlerts: source.Alerts }))
 vi.mock('../src/lib/sources/stages.ts', () => ({ loadStage: source.Stage }))
 
 import { findPull, getHealth, getServices, refreshScope, warmUp, type Scope } from '../src/lib/data.ts'
+import { githubQueue } from './support/queue.ts'
 
 const ALL = ['finder', 'shop', 'studio']
 
@@ -54,21 +56,30 @@ test('each product has its own copy of each source', async () => {
 })
 
 test('Refresh loads again only what its page shows', async () => {
+  const github = githubQueue({})
+  vi.stubEnv('GITHUB_TOKEN', 'token')
+  connect(Date.now(), github.answer)
   const expected: Record<Scope, string[]> = {
     status: ['Endpoints', 'Services', 'Tasks', 'Databases', 'Releases', 'Stage', 'Alerts'],
     releases: ['Releases', 'Stage'],
     health: ['Endpoints', 'Services', 'Tasks', 'Databases'],
-    pulls: ['Releases', 'MergedPulls', 'OpenPulls'],
+    pulls: ['Releases', 'Stage', 'MergedPulls', 'OpenPulls'],
   }
   for (const [scope, names] of Object.entries(expected)) {
     for (const load of Object.values(source)) load.mockClear()
     await refreshScope(scope as Scope)
     assert.deepEqual(asked(), Object.fromEntries(names.map((name) => [name, name === 'Alerts' ? ['all'] : ALL])), scope)
+    // Of the three products, two have a merge queue.
+    assert.equal(github.asked.splice(0).length, scope === 'pulls' ? 2 : 0, scope)
   }
 })
 
 test('the portal loads everything when it starts', async () => {
+  const github = githubQueue({})
+  vi.stubEnv('GITHUB_TOKEN', 'token')
+  connect(Date.now(), github.answer)
   await warmUp()
+  assert.equal(github.asked.length, 2)
   const { Alerts, ...others } = asked()
   assert.deepEqual(Alerts, ['all'])
   assert.deepEqual(Object.keys(others).length, 8)

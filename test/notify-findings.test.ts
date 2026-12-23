@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { test } from 'vitest'
 import { notifyFindings } from '../src/lib/on-call/notify.ts'
 import type { OnCallState } from '../src/lib/on-call/types.ts'
@@ -62,6 +62,7 @@ test('a problem with no alert in Slack reaches whoever leads it, once, and is tr
     await keep(`tasks-${id}`, id === 'finder' ? [task] : [])
     await keep(`releases-${id}`, { product: id, releases: id === 'shop' ? [failedRelease] : [], failedAttempts: [] })
     await keep(`stage-${id}`, { product: id, state: 'idle' })
+    if (id !== 'studio') await keep(`queue-${id}`, { product: id, merging: null, next: [], skipped: [], waitingSince: null, lastMergeAt: null })
   }
 
   const file = 'data/on-call.json'
@@ -79,8 +80,8 @@ test('a problem with no alert in Slack reaches whoever leads it, once, and is tr
   const round = (minute: number) => notifyFindings('token', NOW + minute * 60_000)
   /** As if everything had been read again, and found the same. */
   const checkAgain = () => {
-    const { __portalCache } = globalThis as unknown as { __portalCache: Map<string, { stored: { at: number } }> }
-    for (const { stored } of __portalCache.values()) stored.at += 1000
+    const { __portalCache } = globalThis as unknown as { __portalCache: Map<string, { stored: { at: number } | null }> }
+    for (const { stored } of __portalCache.values()) if (stored) stored.at += 1000
   }
 
   await save({ confirmed: false })
@@ -120,6 +121,50 @@ test('a problem with no alert in Slack reaches whoever leads it, once, and is tr
   )
   assert.equal(version, 7)
 
+  // The task of Finder recovers while its queue cannot be read, and the releases of Shop cannot be read either.
+  const { __portalCache: cache } = globalThis as unknown as { __portalCache: Map<string, { stored: { data: unknown } }> }
+  const forget = async (key: string) => {
+    cache.delete(key)
+    await rm(`.cache/${key}.json`)
+  }
+  const tasks = cache.get('tasks-finder') as { stored: { data: unknown } }
+  tasks.stored.data = []
+  await forget('queue-finder')
+  await forget('releases-shop')
+  const old = { since: NOW, checkedAt: NOW, told: 'warning' as const, gone: null }
+  await save({
+    found: {
+      ...found,
+      'queue-shop': { ...old, product: 'shop', kind: 'queue' },
+      'task-of-an-old-version': { ...old, product: 'finder' },
+      'queue-studio': { ...old, product: 'studio', kind: 'queue' },
+      'task-of-nobody': { ...old, product: 'gone' as ProductId, kind: 'task' },
+    },
+  })
+  const goneAt = async () => Object.fromEntries(Object.entries((await read()).found).map(([id, { gone }]) => [id, gone]))
+  await round(5)
+  const minute = (count: number) => NOW + count * 60_000
+  assert.deepEqual(await goneAt(), {
+    'release-shop': null,
+    'task-finder-cv-worker': minute(5),
+    'queue-shop': null,
+    'task-of-an-old-version': null,
+    'queue-studio': minute(5),
+    'task-of-nobody': minute(5),
+  })
+  await round(65)
+  assert.deepEqual(Object.keys(await goneAt()), ['release-shop', 'queue-shop', 'task-of-an-old-version'])
+
+  // Hours later the task fails again, and that is a new problem.
+  tasks.stored.data = [task]
+  await round(200)
+  checkAgain()
+  await round(202)
+  assert.equal(sent.length, 3)
+  assert.match(sent[2]?.text ?? '', /cv-worker keeps failing/)
+
+  await keep('releases-shop', { product: 'shop', releases: [failedRelease], failedAttempts: [] })
+  cache.delete('releases-shop')
   await save({ people: state.people.map((person) => ({ ...person, slackId: null })) })
   await round(0)
   checkAgain()

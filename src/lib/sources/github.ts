@@ -1,6 +1,7 @@
 import { productOf, PULL_WINDOW_DAYS, SETTINGS, TIME_ZONE, type ProductConfig } from '../config.ts'
 import { readDisk, writeDisk } from '../cache.ts'
 import { mapLimit } from '../http.ts'
+import { latestOf } from '../merge-queue.ts'
 import { addDays } from '../on-call/calendar.ts'
 import { classifyWaiting } from '../pull-math.ts'
 import type { ReleaseSettings } from '../settings.ts'
@@ -47,15 +48,24 @@ async function waitingSince(product: ProductConfig, sha: string | null): Promise
 
 const live = (releases: Release[]) => releases.find((release) => release.result === 'success') ?? null
 
+interface ReleasePull {
+  number: number
+  html_url: string
+  state: string
+  closed_at: string | null
+}
+/** The newest ones. Only one can be open at a time. */
+const RELEASE_PULLS_READ = 5
+
 async function pullRequestReleases(product: ProductConfig, style: ReleaseSettings<'pull-request'>): Promise<ReleaseInfo> {
   const { repo, mergeBranch, productionBranch } = product
   const head = `${repo.split('/')[0]}:${mergeBranch}`
   const [runs, deployPulls] = await Promise.all([
     workflowRuns(repo, style.deployWorkflow, `branch=${productionBranch}&per_page=${RELEASE_HISTORY}`),
-    get<{ number: number; html_url: string }[]>(`/repos/${repo}/pulls?state=open&base=${productionBranch}&head=${head}`),
+    get<ReleasePull[]>(`/repos/${repo}/pulls?state=all&base=${productionBranch}&head=${head}&per_page=${RELEASE_PULLS_READ}`),
   ])
   const releases = runs.map((run) => runToRelease(run, run.head_sha.slice(0, 7)))
-  const pull = deployPulls[0]
+  const pull = deployPulls.find(({ state }) => state === 'open')
   return {
     product: product.id,
     releases,
@@ -63,7 +73,7 @@ async function pullRequestReleases(product: ProductConfig, style: ReleaseSetting
     waiting: await waitingSince(product, live(releases)?.sha ?? null),
     lock: pull
       ? { locked: true, detail: `Merges are paused while release #${pull.number} is open`, url: pull.html_url }
-      : { locked: false, detail: 'Merges are open', url: null },
+      : { locked: false, detail: 'Merges are open', url: null, openSince: latestOf(deployPulls.map(({ closed_at }) => closed_at)) },
   }
 }
 
@@ -75,15 +85,23 @@ interface LockRecord {
   run_url: string
 }
 
-/** The newest record of a release is its state, and a lock past its end no longer holds. */
-export function activeLock(records: LockRecord[], now: number): LockRecord | null {
+/** The newest record of a release is its state. */
+function newestRecords(records: LockRecord[]): LockRecord[] {
   const newest = new Map<string, LockRecord>()
   for (const record of records) {
     const known = newest.get(record.release)
     if (!known || Date.parse(record.since) > Date.parse(known.since)) newest.set(record.release, record)
   }
-  return [...newest.values()].find((record) => record.locked && (!record.until || Date.parse(record.until) > now)) ?? null
+  return [...newest.values()]
 }
+
+/** A lock past its end no longer holds. */
+export const activeLock = (records: LockRecord[], now: number): LockRecord | null =>
+  newestRecords(records).find((record) => record.locked && (!record.until || Date.parse(record.until) > now)) ?? null
+
+/** When the last lock let go: because its release was over, or because its time passed. Only for when none is active. */
+export const lockEnd = (records: LockRecord[]): string | null =>
+  latestOf(newestRecords(records).map((record) => (record.locked ? record.until : record.since)))
 
 const LOCK_LOOKBACK_MS = 310 * 60_000
 
@@ -96,7 +114,7 @@ async function announcedLock(product: ProductConfig): Promise<ReleaseInfo['lock'
   const lock = activeLock(records, Date.now())
   return lock
     ? { locked: true, detail: 'The merge queue is paused by a release', url: lock.run_url }
-    : { locked: false, detail: 'Merges are open', url: null }
+    : { locked: false, detail: 'Merges are open', url: null, openSince: lockEnd(records) }
 }
 
 interface GithubRelease {
@@ -149,6 +167,14 @@ async function announcedReleases(product: ProductConfig, style: ReleaseSettings<
   }
 }
 
+interface LockStatus {
+  context: string
+  state: string
+  description: string | null
+  target_url: string | null
+  created_at: string
+}
+
 /**
  * GitHub's own "production" deployment records are not used: one step can write them as successful even when what comes after
  * it is never deployed.
@@ -156,7 +182,7 @@ async function announcedReleases(product: ProductConfig, style: ReleaseSettings<
 async function directReleases(product: ProductConfig, style: ReleaseSettings<'direct'>): Promise<ReleaseInfo> {
   const [runs, status] = await Promise.all([
     workflowRuns(product.repo, style.deployWorkflow, `branch=${product.mergeBranch}&per_page=${RELEASE_HISTORY}`),
-    get<{ statuses: { context: string; state: string; description: string | null; target_url: string | null }[] }>(
+    get<{ statuses: LockStatus[] }>(
       `/repos/${product.repo}/commits/${product.mergeBranch}/status`,
     ),
   ])
@@ -170,7 +196,7 @@ async function directReleases(product: ProductConfig, style: ReleaseSettings<'di
     lock:
       lock?.state === 'pending'
         ? { locked: true, detail: lock.description ?? 'Merges are paused by the deploy lock', url: lock.target_url }
-        : { locked: false, detail: 'Merges are open', url: null },
+        : { locked: false, detail: 'Merges are open', url: null, openSince: lock?.created_at ?? null },
   }
 }
 

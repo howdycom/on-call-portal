@@ -1,5 +1,5 @@
 import { SETTINGS } from '../config.ts'
-import type { Settings } from '../settings.ts'
+import { QUEUE_CASE, type Settings } from '../settings.ts'
 import type { Finding, ProductId } from '../types.ts'
 import type { Slot } from './types.ts'
 
@@ -26,6 +26,7 @@ export const caseById = (id: string): Case | null => GUIDE.cases.find((item) => 
 export function caseFor({ id, kind, severity }: Pick<Finding, 'id' | 'kind' | 'severity'>): string {
   const own = GUIDE.cases.find((item) => item.findings.some((start) => id.startsWith(start)))
   if (own) return own.id
+  if (kind === 'queue') return QUEUE_CASE
   if (kind === 'release' || kind === 'stage') return 'release-failed'
   if (kind === 'site' || (kind === 'database' && severity === 'critical')) return 'site-down'
   return kind === 'errors' ? 'new-error' : 'background'
