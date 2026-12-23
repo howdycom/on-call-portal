@@ -9,8 +9,9 @@ import { loadOverview } from '../overview.ts'
 import { partOf } from '../parts.ts'
 import { approvalToMerge, mergeToProduction, readyToMerge } from '../pull-math.ts'
 import { dayKey, recentDays } from '../sources/github.ts'
+import { getMergeQueue } from '../sources/merge-queue.ts'
 import { inPlainWords, verdict } from '../status.ts'
-import type { Distribution, Finding, MergedPull, OpenPull, Release, ReleaseInfo, ReleaseStage, Snapshot } from '../types.ts'
+import type { Distribution, Finding, MergedPull, MergeQueue, OpenPull, Release, ReleaseInfo, ReleaseStage, Snapshot } from '../types.ts'
 
 const WEEKS = 6
 const LATEST = 8
@@ -91,6 +92,14 @@ const stageOf = ({ badge, title, detail, since, steps, link, target, opensAt, pa
   pausesMerges,
 })
 
+/** The same as in the page: the order in which they go in, and why each one is where it is. */
+const queueOf = ({ merging, next, skipped, lastMergeAt }: MergeQueue) => ({
+  mergingNow: merging && { ...merging, since: at(merging.since) },
+  nextInOrder: next,
+  passedOverUntilFixed: skipped,
+  lastMergeAt: at(lastMergeAt),
+})
+
 const duration = (value: Distribution | null) =>
   value && { median: formatDuration(value.median), slowestTenth: formatDuration(value.p90), pullRequests: value.count }
 
@@ -163,7 +172,7 @@ export interface PortalData {
 export async function portalData(state: OnCallState, questions: string[]): Promise<PortalData> {
   const [{ now, slack, results, open, recovered, gaps }, pulls, named] = await Promise.all([
     loadOverview(PRODUCTS),
-    Promise.all(PRODUCTS.map(({ id }) => Promise.all([getOpenPulls(id), getMergedPulls(id)]))),
+    Promise.all(PRODUCTS.map(({ id }) => Promise.all([getOpenPulls(id), getMergedPulls(id), getMergeQueue(id)]))),
     pullsIn(questions),
   ])
   const groups = slack.state === 'ok' ? slack.data : []
@@ -196,7 +205,7 @@ export async function portalData(state: OnCallState, questions: string[]): Promi
     }),
     products: results.map((result, index) => {
       const { product, health, releases, stage } = result
-      const [openPulls, merged] = pulls[index] as (typeof pulls)[number]
+      const [openPulls, merged, queue] = pulls[index] as (typeof pulls)[number]
       return {
         id: product.id,
         name: product.name,
@@ -245,6 +254,7 @@ export async function portalData(state: OnCallState, questions: string[]): Promi
             })),
           ),
         },
+        mergeQueue: queue ? told(queue, queueOf) : 'It has no merge queue',
         openPullRequests: told(openPulls, openOf),
         howLongChangesTake: told(merged, (data) => timesOf(data, releases, now)),
       }

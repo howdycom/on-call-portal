@@ -62,6 +62,7 @@ test('a problem with no alert in Slack reaches whoever leads it, once, and is tr
     await keep(`tasks-${id}`, id === 'finder' ? [task] : [])
     await keep(`releases-${id}`, { product: id, releases: id === 'shop' ? [failedRelease] : [], failedAttempts: [] })
     await keep(`stage-${id}`, { product: id, state: 'idle' })
+    if (id !== 'studio') await keep(`queue-${id}`, { product: id, merging: null, next: [], skipped: [], waitingSince: null, lastMergeAt: null })
   }
 
   const file = 'data/on-call.json'

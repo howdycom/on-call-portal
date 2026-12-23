@@ -1,6 +1,7 @@
 import { productOf, THRESHOLDS } from './config.ts'
 import type { ProductHealth } from './data.ts'
 import { formatDayClock, formatNumber, formatPercent, list, plural } from './format.ts'
+import { latestOf, pauseOf } from './merge-queue.ts'
 import { partOf } from './parts.ts'
 import type {
   DatabaseHealth,
@@ -9,6 +10,7 @@ import type {
   FindingKind,
   Gap,
   HourBucket,
+  MergeQueue,
   ProductId,
   ProductState,
   ReleaseInfo,
@@ -232,6 +234,37 @@ export function stageFindings(stage: ReleaseStage, covered: boolean): Finding[] 
   ]
 }
 
+/**
+ * A queue where something could go in, and nothing did for hours. While a release holds the merges that is on purpose, so the
+ * time counts from the end of it. It is measured when the queue was read, because an old copy says nothing about now.
+ */
+export function queueFinding(queue: MergeQueue, releases: ReleaseInfo, stage: ReleaseStage, readAt: number): Finding | null {
+  if (!queue.waitingSince || pauseOf(releases, stage)) return null
+  const released = releases.releases[0]
+  const since = latestOf([
+    queue.waitingSince,
+    queue.lastMergeAt,
+    releases.lock.openSince,
+    released?.finishedAt ?? released?.startedAt,
+  ]) as string
+  if (readAt - Date.parse(since) < THRESHOLDS.queueStalledHours * HOUR) return null
+  const { merging, next } = queue
+  const wait = `${plural(next.length, 'pull request')} ${next.length === 1 ? 'waits' : 'wait'}`
+  return {
+    id: `queue-${queue.product}`,
+    kind: 'queue',
+    product: queue.product,
+    severity: 'warning',
+    title: 'The merge queue is not moving',
+    detail: merging
+      ? `#${merging.number} has the turn and does not go in${next.length > 0 ? `, and ${wait} behind it` : ''}.`
+      : `${wait}, and none of them got the turn.`,
+    since,
+    url: merging?.url ?? queue.url,
+    linkLabel: merging ? `Open #${merging.number}` : 'Open the queue',
+  }
+}
+
 export const sortFindings = (findings: Finding[]) =>
   [...findings].sort((a, b) => RANK[a.severity] - RANK[b.severity] || Date.parse(b.since ?? '') - Date.parse(a.since ?? '') || 0)
 
@@ -242,11 +275,14 @@ export function assess(
   health: ProductHealth,
   releases: Snapshot<ReleaseInfo>,
   stage: Snapshot<ReleaseStage>,
+  queue: Snapshot<MergeQueue> | null,
   now: number,
 ) {
   const releaseInfo = dataOf(releases)
   const stageInfo = dataOf(stage)
   const fromReleases = releaseInfo ? releaseFindings(releaseInfo, stageInfo?.state === 'failed' ? stageInfo.detail : null) : []
+  const stalled =
+    queue?.state === 'ok' && releaseInfo && stageInfo ? queueFinding(queue.data, releaseInfo, stageInfo, queue.at) : null
   const findings = sortFindings([
     ...endpointFindings(dataOf(health.endpoints) ?? []),
     ...serviceFindings(dataOf(health.services) ?? []),
@@ -254,6 +290,7 @@ export function assess(
     ...databaseFindings(dataOf(health.databases) ?? []),
     ...fromReleases,
     ...(stageInfo ? stageFindings(stageInfo, fromReleases.length > 0) : []),
+    ...(stalled ? [stalled] : []),
   ])
   const sources: [string, Snapshot<unknown>][] = [
     ['health checks', health.endpoints],
@@ -263,13 +300,17 @@ export function assess(
     ['releases', releases],
     ['the next release', stage],
   ]
-  const gaps: Gap[] = sources.flatMap(([source, snapshot]) => {
-    if (snapshot.state === 'error') return [{ product, source, detail: snapshot.error }]
-    return snapshot.refreshError ? [{ product, source, detail: snapshot.refreshError }] : []
-  })
+  const gapsOf = (list: [string, Snapshot<unknown>][]): Gap[] =>
+    list.flatMap(([source, snapshot]) => {
+      const detail = snapshot.state === 'error' ? snapshot.error : snapshot.refreshError
+      return detail ? [{ product, source, detail }] : []
+    })
+  const unread = gapsOf(sources)
   const { missing, name } = productOf(product)
   const sites = dataOf(health.endpoints)
-  return { name, sites, findings, gaps, state: productState(findings, gaps, missing !== null), missing }
+  // The queue says nothing about production, so a product whose queue could not be read is still fully checked.
+  const gaps = [...unread, ...gapsOf(queue ? [['the merge queue', queue]] : [])]
+  return { name, sites, findings, gaps, state: productState(findings, unread, missing !== null), missing }
 }
 
 export function productState(findings: Finding[], gaps: Gap[], partlyCovered = false): ProductState {
@@ -317,6 +358,7 @@ const KIND_TEXT: Record<Exclude<FindingKind, 'site'>, (count: number) => string>
   database: () => 'Its database needs attention.',
   release: () => 'Its last release failed.',
   stage: () => 'Its next release is stopped.',
+  queue: () => 'Its merge queue is not moving.',
 }
 
 /** What works and what does not in one product, without technical names. */

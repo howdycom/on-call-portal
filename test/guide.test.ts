@@ -27,12 +27,13 @@ test('every product of the example has runbooks, and one without them has an emp
 
 test('everything the portal finds has steps and somebody who leads it', () => {
   const found = (kind: FindingKind, id = '', severity: 'critical' | 'warning' = 'critical') => ({ kind, id, severity })
-  const kinds: FindingKind[] = ['site', 'service', 'errors', 'task', 'database', 'release', 'stage']
+  const kinds: FindingKind[] = ['site', 'service', 'errors', 'task', 'database', 'release', 'stage', 'queue']
   for (const kind of kinds) assert.ok(caseById(caseFor(found(kind))), kind)
   assert.equal(leadOf(found('release')), 'releases')
   assert.equal(leadOf(found('stage')), 'releases')
   assert.equal(leadOf(found('site')), 'onCall')
   assert.equal(caseFor(found('errors')), 'new-error')
+  assert.deepEqual([caseFor(found('queue')), leadOf(found('queue'))], ['merge-queue', 'onCall'])
   assert.equal(caseFor(found('task', 'task-studio-studio-export-license')), 'studio-export')
   assert.equal(caseFor(found('task', 'task-studio-studio-captions')), 'background')
   assert.equal(caseFor(found('database', 'disk-x', 'warning')), 'background')

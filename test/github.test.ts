@@ -101,7 +101,7 @@ test('Studio: each published version is a release, matched with the deploy that 
     url: 'https://github.test/lock',
   })
   artifacts = []
-  assert.deepEqual((await loadReleases('studio')).lock, { locked: false, detail: 'Merges are open', url: null })
+  assert.deepEqual((await loadReleases('studio')).lock, { locked: false, detail: 'Merges are open', url: null, openSince: null })
 })
 
 test('Studio: without a published version, there is nothing to compare with', async () => {

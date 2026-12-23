@@ -2,6 +2,7 @@ import { cached } from './cache.ts'
 import { PRODUCTS, TTL } from './config.ts'
 import { loadDatabases, loadEndpoints, loadServices, loadTasks } from './sources/gcp.ts'
 import { loadMergedPulls, loadOpenPulls, loadReleases } from './sources/github.ts'
+import { getMergeQueue } from './sources/merge-queue.ts'
 import { lookUpPull } from './sources/pull-lookup.ts'
 import { loadAlerts } from './sources/slack.ts'
 import { loadStage } from './sources/stages.ts'
@@ -56,7 +57,9 @@ export async function refreshScope(scope: Scope): Promise<void> {
     ...PRODUCTS.flatMap(({ id }): Promise<unknown>[] => {
       if (scope === 'health') return [getHealth(id, force)]
       if (scope === 'releases') return [getReleases(id, force), getStage(id, force)]
-      if (scope === 'pulls') return [getOpenPulls(id, force), getMergedPulls(id, force), getReleases(id, force)]
+      if (scope === 'pulls') {
+        return [getMergeQueue(id, force), getOpenPulls(id, force), getMergedPulls(id, force), getReleases(id, force), getStage(id, force)]
+      }
       return [getHealth(id, force), getReleases(id, force), getStage(id, force)]
     }),
   ])
@@ -66,6 +69,13 @@ export async function refreshScope(scope: Scope): Promise<void> {
 export async function warmUp(): Promise<void> {
   await Promise.all([
     getAlerts(),
-    ...PRODUCTS.flatMap(({ id }) => [getHealth(id), getReleases(id), getStage(id), getOpenPulls(id), getMergedPulls(id)]),
+    ...PRODUCTS.flatMap(({ id }): Promise<unknown>[] => [
+      getHealth(id),
+      getReleases(id),
+      getStage(id),
+      getMergeQueue(id),
+      getOpenPulls(id),
+      getMergedPulls(id),
+    ]),
   ])
 }

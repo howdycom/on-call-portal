@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { AgeBars, DailyColumns, DurationCell, sharedCeiling, WAITING_LABEL, WAITING_ORDER } from '../../components/charts.tsx'
+import { MergeQueues } from '../../components/merge-queue.tsx'
 import { Ago, Out, PageHead, Section, StatusIcon, Unavailable } from '../../components/ui.tsx'
 import { OLD_PULL_DAYS, productOf, PULL_WINDOW_DAYS } from '../../lib/config.ts'
 import { getMergedPulls, getOpenPulls, getReleases } from '../../lib/data.ts'
@@ -81,8 +82,9 @@ export default async function PullsPage({ searchParams }: { searchParams: Search
       }),
     }
   })
+  // The ones with a queue say it there.
   const paused = loaded.flatMap(({ product, releases }) =>
-    releases.state === 'ok' && releases.data.lock.locked ? [{ product, lock: releases.data.lock }] : [],
+    !product.mergeQueue && releases.state === 'ok' && releases.data.lock.locked ? [{ product, lock: releases.data.lock }] : [],
   )
   const hrefFor = (waiting: Waiting | null, all = false) => {
     const query = new URLSearchParams({
@@ -105,6 +107,8 @@ export default async function PullsPage({ searchParams }: { searchParams: Search
           ? 'Open pull requests could not be read.'
           : `${plural(human.length, 'pull request')} ready and still open, ${formatNumber(old.length)} of them for over a week.${openRead.length < loaded.length ? ' Some products could not be read.' : ''}`}
       </PageHead>
+
+      <MergeQueues products={products} now={now} />
 
       <Section
         title="How long changes take"

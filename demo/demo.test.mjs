@@ -22,6 +22,7 @@ after(() => {
 const { PRODUCTS } = await import('../src/lib/config.ts')
 const github = await import('../src/lib/sources/github.ts')
 const google = await import('../src/lib/sources/gcp.ts')
+const { loadMergeQueue } = await import('../src/lib/sources/merge-queue.ts')
 const { decisionTime, loadStage } = await import('../src/lib/sources/stages.ts')
 const { lookUpPull } = await import('../src/lib/sources/pull-lookup.ts')
 const { loadAlerts } = await import('../src/lib/sources/slack.ts')
@@ -44,6 +45,18 @@ test('every product has releases, open and merged pull requests, and a stage', a
     assert.equal(answer.state, 'live', id)
   }
   assert.deepEqual(stages, { shop: 'Needs approval', studio: 'Go / No-Go open', finder: 'Nothing in progress' })
+})
+
+test('one queue waits for its release, another one is merging, and none of them is stuck', async () => {
+  const queues = await Promise.all(PRODUCTS.filter((item) => item.mergeQueue).map((item) => loadMergeQueue(item.id, item.mergeQueue)))
+  assert.deepEqual(
+    queues.map(({ product, merging, next, skipped }) => [product, merging?.reason ?? null, next.length, skipped.length]),
+    [
+      ['shop', null, 7, 2],
+      ['finder', 'Has a ticket', 2, 1],
+    ],
+  )
+  for (const { waitingSince } of queues) assert.ok(Date.now() - Date.parse(waitingSince) < 2 * 3_600_000)
 })
 
 test('the announced release is open at any minute of the hour', async () => {

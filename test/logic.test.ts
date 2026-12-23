@@ -13,7 +13,7 @@ import {
 } from '../src/lib/pull-math.ts'
 import { failingStreak } from '../src/lib/sources/gcp.ts'
 import { firstZipFile } from '../src/lib/sources/github-client.ts'
-import { activeLock, openRanges, recentDays } from '../src/lib/sources/github.ts'
+import { activeLock, lockEnd, openRanges, recentDays } from '../src/lib/sources/github.ts'
 import {
   databaseFindings,
   endpointFindings,
@@ -324,6 +324,10 @@ test('the newest record of each release decides the lock', () => {
   assert.equal(activeLock([record('a', true, 2), record('a', false, 1)], NOW), null)
   assert.equal(activeLock([record('a', true, 2, at(1))], NOW), null)
   assert.equal(activeLock([record('a', false, 3), record('b', true, 1, at(-1))], NOW)?.release, 'b')
+  // The last one to let go says since when merges are open: when it was released, or when its time was over.
+  assert.equal(lockEnd([record('a', true, 5), record('a', false, 3), record('b', true, 6, at(2))]), at(2))
+  assert.equal(lockEnd([record('a', true, 5), record('a', false, 1), record('b', true, 6, at(2))]), at(1))
+  assert.equal(lockEnd([]), null)
 })
 
 test('reads a compressed single-file zip', () => {

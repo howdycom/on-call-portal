@@ -1767,6 +1767,81 @@ h3 {
   line-height: 1.3;
 }
 
+/* Merge queue */
+
+.queues {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.queues .notice {
+  margin: 0;
+}
+
+.queue {
+  display: grid;
+  gap: 14px;
+}
+
+.queue header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.queue .paused {
+  margin: 0;
+}
+
+.queue-now {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.queue-pull {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.queue-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queue-list li {
+  display: flex;
+  gap: 12px;
+}
+
+.queue-place {
+  flex: none;
+  min-width: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.queue .fold {
+  margin: 0;
+}
+
+.queue .fold summary {
+  margin: -4px -10px;
+}
+
+.queue .fold[open] summary {
+  margin-bottom: 10px;
+}
+
 /* On-call guide */
 
 /* The bar of a closed panel says what is inside, so most people never have to open it. */

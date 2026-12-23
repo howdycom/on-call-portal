@@ -71,7 +71,7 @@ export async function notifyFindings(token: string, now: number): Promise<void> 
   const unread = new Set(results.filter(({ gaps }) => gaps.length > 0).map(({ product }) => product.id))
   /** When the part of production that this problem comes from was last read. */
   const checkedAt = ({ product, kind }: Finding) => {
-    const { health, releases, stage } = results.find((result) => result.product.id === product) as (typeof results)[number]
+    const { health, releases, stage, queue } = results.find((result) => result.product.id === product) as (typeof results)[number]
     const source = {
       site: health.endpoints,
       service: health.services,
@@ -80,6 +80,8 @@ export async function notifyFindings(token: string, now: number): Promise<void> 
       database: health.databases,
       release: releases,
       stage,
+      // Only a product with a queue has this kind of problem.
+      queue: queue as NonNullable<typeof queue>,
     }
     return source[kind].at
   }

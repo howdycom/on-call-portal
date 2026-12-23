@@ -68,10 +68,12 @@ export const THRESHOLDS = {
   recoveredAfterHours: 3,
   manualTaskHours: 48,
   slowEndpointMs: 3000,
+  queueStalledHours: 3,
 } as const
 
 export const TTL = {
   stage: 90_000,
+  queue: 2 * 60_000,
   lookup: 60_000,
   health: 60_000,
   releases: 3 * 60_000,

@@ -2,6 +2,7 @@ import { getByRole } from '@testing-library/dom'
 import type { ReactNode } from 'react'
 import { prerender } from 'react-dom/static'
 import { vi } from 'vitest'
+import { connect } from '../../demo/network.mjs'
 import {
   findPull,
   getAlerts,
@@ -37,6 +38,9 @@ export function portalKnows(known: Partial<Known> = {}) {
   const state = known.state ?? team()
   const email = known.email === undefined ? 'beto@acme.test' : known.email
   vi.spyOn(Date, 'now').mockReturnValue(NOW)
+  // The merge queue is read for real, from the made-up company of the demo.
+  vi.stubEnv('GITHUB_TOKEN', 'token')
+  connect(NOW)
   vi.mocked(getHealth).mockImplementation(async (id) => known.health?.(id) ?? health())
   vi.mocked(getReleases).mockImplementation(async (id) => known.releases?.(id) ?? ok(releaseInfo({ product: id })))
   vi.mocked(getStage).mockImplementation(async (id) => known.stage?.(id) ?? ok(stage({ product: id })))

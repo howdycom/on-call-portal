@@ -1,6 +1,7 @@
 import { productOf, PULL_WINDOW_DAYS, SETTINGS, TIME_ZONE, type ProductConfig } from '../config.ts'
 import { readDisk, writeDisk } from '../cache.ts'
 import { mapLimit } from '../http.ts'
+import { latestOf } from '../merge-queue.ts'
 import { addDays } from '../on-call/calendar.ts'
 import { classifyWaiting } from '../pull-math.ts'
 import type { ReleaseSettings } from '../settings.ts'
@@ -75,15 +76,23 @@ interface LockRecord {
   run_url: string
 }
 
-/** The newest record of a release is its state, and a lock past its end no longer holds. */
-export function activeLock(records: LockRecord[], now: number): LockRecord | null {
+/** The newest record of a release is its state. */
+function newestRecords(records: LockRecord[]): LockRecord[] {
   const newest = new Map<string, LockRecord>()
   for (const record of records) {
     const known = newest.get(record.release)
     if (!known || Date.parse(record.since) > Date.parse(known.since)) newest.set(record.release, record)
   }
-  return [...newest.values()].find((record) => record.locked && (!record.until || Date.parse(record.until) > now)) ?? null
+  return [...newest.values()]
 }
+
+/** A lock past its end no longer holds. */
+export const activeLock = (records: LockRecord[], now: number): LockRecord | null =>
+  newestRecords(records).find((record) => record.locked && (!record.until || Date.parse(record.until) > now)) ?? null
+
+/** When the last lock let go: because its release was over, or because its time passed. Only for when none is active. */
+export const lockEnd = (records: LockRecord[]): string | null =>
+  latestOf(newestRecords(records).map((record) => (record.locked ? record.until : record.since)))
 
 const LOCK_LOOKBACK_MS = 310 * 60_000
 
@@ -96,7 +105,7 @@ async function announcedLock(product: ProductConfig): Promise<ReleaseInfo['lock'
   const lock = activeLock(records, Date.now())
   return lock
     ? { locked: true, detail: 'The merge queue is paused by a release', url: lock.run_url }
-    : { locked: false, detail: 'Merges are open', url: null }
+    : { locked: false, detail: 'Merges are open', url: null, openSince: lockEnd(records) }
 }
 
 interface GithubRelease {

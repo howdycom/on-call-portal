@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
+import { connect } from '../demo/network.mjs'
 import { PRODUCTS } from '../src/lib/config.ts'
 import { loadOverview } from '../src/lib/overview.ts'
 import { broken, endpoint, health, NOW, ok, releaseInfo, service, stage } from './support/fixtures.ts'
@@ -19,6 +20,8 @@ vi.mock('../src/lib/data.ts', () => ({
 
 test('every page about production shares one view of it', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(NOW)
+  vi.stubEnv('GITHUB_TOKEN', 'token')
+  connect(NOW)
   const overview = await loadOverview(PRODUCTS)
   assert.deepEqual(
     overview.results.map(({ product, state }) => [product.id, state]),

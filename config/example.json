@@ -16,6 +16,7 @@
         "openingWorkflow": "open-release.yml",
         "backportBranch": "automation/backmerge-main-to-develop"
       },
+      "mergeQueue": { "tier1Labels": ["urgent", "bug", "checkout"], "blockLabels": ["do not merge"] },
       "databases": { "project": "acme-shop", "instances": ["shop-mysql", "shop-mysql-replica"] },
       "endpoints": [
         { "name": "Store", "url": "https://shop.example.com/api/health" },
@@ -55,6 +56,7 @@
       "repo": "acme/finder",
       "mergeBranch": "staging",
       "release": { "style": "direct", "deployWorkflow": "deploy-on-merge.yml", "lockStatus": "deploy-lock" },
+      "mergeQueue": {},
       "googleCloud": { "project": "acme-finder", "productionSuffix": "-production" },
       "databases": { "project": "acme-finder", "instances": ["finder-postgres-production"] },
       "endpoints": [
@@ -149,7 +151,7 @@
         "page": "/health?product=finder"
       }
     ],
-    "otherPlaces": [{ "name": "Health, in this portal", "href": "/health" }, { "name": "Anywhere" }],
+    "otherPlaces": [{ "name": "Health, in this portal", "href": "/health" }, { "name": "Pull requests, in this portal", "href": "/pulls" }, { "name": "Anywhere" }],
     "cases": [
       {
         "id": "site-down",
@@ -227,6 +229,18 @@
           "If people are affected, treat it as a site that is down."
         ],
         "links": [{ "label": "Releases", "href": "/releases" }]
+      },
+      {
+        "id": "merge-queue",
+        "title": "The merge queue does not move",
+        "from": "Pull requests, in this portal",
+        "steps": [
+          "Open the pull request that has the turn, and look at its checks.",
+          "If a check is stuck, run it again. If it fails, take the ready label off, so the next one gets the turn.",
+          "If nothing has the turn, run the workflow of the queue by hand and read its log.",
+          "If it takes long, tell the team, so nobody waits without knowing."
+        ],
+        "links": [{ "label": "Pull requests", "href": "/pulls" }]
       },
       {
         "id": "background",

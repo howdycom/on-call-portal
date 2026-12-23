@@ -79,6 +79,22 @@ test('what one part names has to exist in the others', () => {
   )
 })
 
+test('a merge queue needs patterns that work, and steps for when it does not move', () => {
+  const problem = (change: (copy: Example) => void) => refused(changed(change))
+  const queue = (over: object) => (copy: Example) => void Object.assign(copy.products[0]?.mergeQueue as object, over)
+  assert.match(problem(queue({ tier2TitleRegex: '[#' })), /products\.0\.mergeQueue\.tier2TitleRegex: Write a regular expression/)
+  assert.match(problem(queue({ tier1Label: 'bug' })), /products\.0\.mergeQueue: /)
+  const without = (copy: Example) => void (copy.guide.cases = copy.guide.cases.filter(({ id }) => id !== 'merge-queue'))
+  assert.match(problem(without), /The case merge-queue is missing\./)
+  const noQueues = changed((copy) => {
+    without(copy)
+    for (const product of copy.products) Object.assign(product, { mergeQueue: null })
+  })
+  assert.deepEqual(parseSettings(noQueues, 'example').products.map(({ mergeQueue }) => mergeQueue), [null, null, null])
+  const { tier1Labels, tier2TitleRegex } = parseSettings(example, 'example').products[2]?.mergeQueue ?? {}
+  assert.deepEqual([tier1Labels, tier2TitleRegex], [['bug'], '^\\[(#\\d+|[A-Z]+-\\d+)'])
+})
+
 test('the calls after hours need hours that make sense, and alerts that exist once', () => {
   const calls = (over: object) => refused(changed((copy) => void Object.assign(copy.onCall.calls, over)))
   assert.match(calls({ from: 9, to: 18 }), /onCall\.calls: After hours has to start later in the day than it ends/)
