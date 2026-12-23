@@ -2,8 +2,8 @@ import { productOf } from '../config.ts'
 import type { Finding } from '../types.ts'
 import { alertAbout, type AlertGroup } from './alerts.ts'
 import { caseFor, leadOf } from './guide.ts'
-import { escaped, recipient, type SlackLink } from './notices.ts'
-import type { FoundProblem, OnCallState, Person } from './types.ts'
+import { escaped, recipient, type Recipient, type SlackLink, type Why } from './notices.ts'
+import type { FoundProblem, OnCallState } from './types.ts'
 
 const MINUTE = 60_000
 /** Something serious is told when it is this old and a second check found it too. */
@@ -56,9 +56,7 @@ export function compare(
   return { found, news }
 }
 
-export interface Delivery {
-  person: Person
-  insteadOf?: string
+export interface Delivery extends Recipient {
   findings: Finding[]
 }
 
@@ -81,13 +79,14 @@ export function deliveries(state: OnCallState, news: Finding[], now: number): { 
 
 /** One direct message for every problem found together. Outside the hosted portal there is no address to send people to. */
 export function foundText(
-  { findings, insteadOf }: Pick<Delivery, 'findings' | 'insteadOf'>,
+  { findings, insteadOf, refused }: Pick<Delivery, 'findings'> & Why,
   link: SlackLink,
   portal: (path: string) => string | null,
 ): string {
   const describe = ({ product, title, detail, url }: Finding) =>
     [productOf(product).name, `${url ? link(url, title) : escaped(title)}. ${escaped(detail)}`.trim()].join(': ')
-  const why = insteadOf ? [`${insteadOf} has no Slack ID in the on-call portal, so this comes to you.`] : []
+  const reason = refused ? `Slack did not deliver this to ${insteadOf}` : `${insteadOf} has no Slack ID in the on-call portal`
+  const why = insteadOf ? [`${reason}, so this comes to you.`] : []
   const [first, ...others] = findings
   if (!first) return ''
   const help = portal(others.length === 0 ? `/on-call/guide?topic=${caseFor(first)}` : '/on-call')

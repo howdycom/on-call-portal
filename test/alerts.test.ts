@@ -7,6 +7,7 @@ import {
   groupAlerts,
   openAlerts,
   readAlert,
+  ruleOf,
   type AlertChannel,
   type SlackAlert,
   type SlackHistoryMessage,
@@ -83,7 +84,7 @@ test('alerts of each tool are read from their own format', () => {
   assert.deepEqual([labelled.title, labelled.hosts], ['Sign-up rejected (score 0.6)', []])
   const monitor = read(datadog('Triggered: [production] Studio export license verification failed'))
   assert.deepEqual(
-    [monitor.key, monitor.title, monitor.recovered],
+    [ruleOf(monitor.key), monitor.title, monitor.recovered],
     ['datadog-356', 'Studio export license verification failed', false],
   )
   assert.ok(read(datadog('Recovered: [production] Studio export license verification failed')).recovered)
@@ -100,6 +101,38 @@ test('what is not an alert is left out', () => {
   none(datadog('Triggered: [TEST] [production] Studio export license verification failed'))
   none({ username: 'Deployment Bot', text: ':white_check_mark: Released' })
   none({ username: 'Reminder', text: 'Update the rotation' })
+})
+
+test('each app that a monitor watches is an alert of its own, whether its name is the end of the title or Datadog adds it', () => {
+  const HOUR_AGO = NOW - HOUR
+  for (const [web, worker] of [
+    ['[Prod] App keeps restarting: shop-web.example.com', '[Prod] App keeps restarting: shop-worker.example.com'],
+    ['Too many logs (only production) on service:shop-web', 'Too many logs (only production) on service:shop-worker'],
+  ] as const) {
+    const eyes = { reactions: [react('Ub')] }
+    const groups = groupAlerts([
+      read({ ...datadog(`Triggered: ${worker}`), ...eyes }, HOUR_AGO),
+      read(datadog(`Triggered: ${web}`), HOUR_AGO + 1000),
+      read(datadog(`Recovered: ${worker}`), HOUR_AGO + 2000),
+    ])
+    const { open } = openAlerts(groups, [], state, NOW)
+    assert.deepEqual(
+      open.map(({ group, care }) => [group.latest.title, care.state]),
+      [[web.replace('[Prod] ', ''), 'waiting']],
+    )
+    assert.deepEqual([...new Set(groups.map(({ key }) => ruleOf(key)))], ['datadog-356'])
+  }
+  assert.deepEqual(['uptime-Shop 1', 'sentry-71'].map(ruleOf), ['uptime-Shop 1', 'sentry-71'])
+})
+
+test('the name of a monitor is shown whole, without clients or people, and what names the alert does not have it', () => {
+  const { title, key } = read(datadog('Triggered: [Shop] Sync failed for "Acme". Tell someone@example.com now'))
+  assert.equal(title, 'Sync failed for …. Tell … now')
+  assert.match(key, /^datadog-356-[0-9a-f]{12}$/)
+  // However long it is, two apps can be told apart.
+  const long = `The background worker of the shop uses more than 90% of its memory for ten minutes in production`
+  const names = ['web', 'worker'].map((app) => `${long}: shop-${app}.example.com`)
+  assert.deepEqual(names.map((name) => read(datadog(`Triggered: ${name}`)).title), names)
 })
 
 test('the title of an alert does not show clients or people', () => {

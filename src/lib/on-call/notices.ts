@@ -49,11 +49,20 @@ export const escaped = (text: string) => text.replaceAll('&', '&amp;').replaceAl
 export const slackLink: SlackLink = (url, label) => `<${url}|${escaped(label)}>`
 export const plainLink: SlackLink = (_url, label) => label
 
+/** Why a message comes to somebody who does not lead what it says. */
+export interface Why {
+  /** Who leads it. */
+  insteadOf?: string
+  /** Slack did not deliver it to that person. If not, the portal does not know their Slack ID. */
+  refused?: boolean
+}
+
 /** One direct message for everything that arrived together. */
-export function noticeText(notices: Notice[], link: SlackLink, insteadOf?: string): string {
+export function noticeText(notices: Notice[], link: SlackLink, { insteadOf, refused }: Why = {}): string {
   const [first, ...others] = [...notices].sort((a, b) => a.at - b.at)
   if (!first) return ''
-  const why = insteadOf ? [`${insteadOf} is on call but has no Slack ID in the on-call portal, so this comes to you.`] : []
+  const reason = refused ? ', but Slack did not deliver this to them' : ' but has no Slack ID in the on-call portal'
+  const why = insteadOf ? [`${insteadOf} is on call${reason}, so this comes to you.`] : []
   if (others.length === 0) {
     const what = first.title ? `New alert in ${first.channel}: ${link(first.url, first.title)}` : ''
     return [
@@ -73,14 +82,18 @@ export function noticeText(notices: Notice[], link: SlackLink, insteadOf?: strin
   ].join('\n')
 }
 
+export interface Recipient {
+  person: Person
+  insteadOf?: string
+  /** Who gets it if Slack does not deliver it to that person. */
+  backup?: Person
+}
+
 /** Who gets the direct messages: who is on call, or the backup when the portal does not know the Slack ID of that person. */
-export function recipient(
-  state: OnCallState,
-  now: number,
-  slot: Slot = 'onCall',
-): { person: Person; insteadOf?: string } | null {
+export function recipient(state: OnCallState, now: number, slot: Slot = 'onCall'): Recipient | null {
   const first = personById(state, current(state, slot, now).personId)
-  if (first?.slackId) return { person: first }
-  const backup = personById(state, current(state, 'backup', now).personId)
-  return backup?.slackId ? { person: backup, insteadOf: first?.name } : null
+  const next = personById(state, current(state, 'backup', now).personId)
+  const backup = next?.slackId && next.id !== first?.id ? next : undefined
+  if (first?.slackId) return { person: first, backup }
+  return backup ? { person: backup, insteadOf: first?.name } : null
 }

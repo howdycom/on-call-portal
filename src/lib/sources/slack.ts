@@ -49,6 +49,25 @@ export async function loadThread({ id }: SlackAlert, token = process.env.ON_CALL
   return answer.messages as Thread
 }
 
+/** Slack said that it cannot deliver to that person or channel, so the message did not arrive and another try will not help. */
+export class SlackRefusal extends Error {}
+
+/**
+ * The errors that say so. With any other one, the message may have arrived (internal_error, fatal_error), it can work later
+ * (ratelimited), or it would be the same for everybody (invalid_auth).
+ * https://docs.slack.dev/reference/methods/chat.postMessage/#errors
+ */
+const CANNOT_DELIVER = new Set([
+  'channel_not_found',
+  'ekm_access_denied',
+  'is_archived',
+  'messages_tab_disabled',
+  'no_permission',
+  'not_in_channel',
+  'restricted_action',
+  'restricted_action_read_only_channel',
+])
+
 /** Writes to a channel, or to a person when it gets the ID of one. */
 export async function postMessage(token: string, to: string, text: string): Promise<void> {
   const answer = await request<{ ok: boolean; error?: string }>('Slack', 'https://slack.com/api/chat.postMessage', {
@@ -56,7 +75,9 @@ export async function postMessage(token: string, to: string, text: string): Prom
     method: 'POST',
     body: { channel: to, text, unfurl_links: false },
   })
-  if (!answer.ok) throw new Error(`Slack refused the message: ${answer.error ?? 'no reason given'}.`)
+  if (answer.ok) return
+  const { error = 'no reason given' } = answer
+  throw new (CANNOT_DELIVER.has(error) ? SlackRefusal : Error)(`Slack refused the message: ${error}.`)
 }
 
 /** The alerts of the last week. If one channel cannot be read there is no answer, so that nothing is missing in silence. */

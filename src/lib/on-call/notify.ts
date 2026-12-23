@@ -1,13 +1,22 @@
 import { PRODUCTS } from '../config.ts'
 import { pageAddress } from '../hosted.ts'
 import { loadOverview } from '../overview.ts'
-import { postMessage, readChannel } from '../sources/slack.ts'
+import { postMessage, readChannel, SlackRefusal } from '../sources/slack.ts'
 import { unreadReason } from '../status.ts'
 import type { Finding, FindingKind, ProductId, Snapshot } from '../types.ts'
 import { compare, deliveries, foundText } from './found.ts'
-import { CONVERSATION_MS, noticesOf, noticeText, recipient, slackLink, WATCHED_CHANNELS } from './notices.ts'
+import {
+  CONVERSATION_MS,
+  noticesOf,
+  noticeText,
+  recipient,
+  slackLink,
+  WATCHED_CHANNELS,
+  type Recipient,
+  type Why,
+} from './notices.ts'
 import { changeOnCall, readOnCall } from './store.ts'
-import type { FoundProblem } from './types.ts'
+import type { FoundProblem, OnCallState } from './types.ts'
 
 /** On as soon as the portal is connected to Slack. ON_CALL_SLACK_DM=off is the way to stop it. */
 export function directMessageToken(env: Record<string, string | undefined> = process.env): string | null {
@@ -24,12 +33,50 @@ export interface Job {
   busy: boolean
   problem: string | null
 }
-const shared = globalThis as { __onCallNotify?: { messages: Job; findings: Job } }
+interface Jobs {
+  messages: Job
+  findings: Job
+  /** What Slack said about each Slack ID whose last message went to the backup. */
+  refused: Map<string, string>
+}
+const shared = globalThis as { __onCallNotify?: Jobs }
 const jobs = () =>
-  (shared.__onCallNotify ??= { messages: { busy: false, problem: null }, findings: { busy: false, problem: null } })
+  (shared.__onCallNotify ??= {
+    messages: { busy: false, problem: null },
+    findings: { busy: false, problem: null },
+    refused: new Map(),
+  })
 
 /** Why the last try did not work, to say it in the portal instead of failing where nobody looks. */
 export const notifyProblem = (): string | null => jobs().messages.problem ?? jobs().findings.problem
+
+/** Why the messages of who is on call go to the backup. It stays until Slack delivers one to that person. */
+export function sentToBackup(state: OnCallState, now: number): string | null {
+  const to = recipient(state, now)
+  if (!to?.backup) return null
+  const refusal = jobs().refused.get(to.person.slackId as string)
+  return refusal ? `The messages for ${to.person.name} go to ${to.backup.name}. ${refusal}` : null
+}
+
+/**
+ * Sends a direct message, to the backup when Slack says that it cannot deliver it to the first person. With any other failure
+ * it may have arrived, so nobody else gets it and the next round tries again.
+ */
+async function tell(token: string, { person, insteadOf, backup }: Recipient, textFor: (why: Why) => string): Promise<void> {
+  const { refused } = jobs()
+  const slackId = person.slackId as string
+  try {
+    await postMessage(token, slackId, textFor({ insteadOf }))
+    refused.delete(slackId)
+  } catch (error) {
+    if (!(error instanceof SlackRefusal) || !backup) throw error
+    await postMessage(token, backup.slackId as string, textFor({ insteadOf: person.name, refused: true })).catch(() => {
+      throw error
+    })
+    refused.set(slackId, error.message)
+    console.error('A message for who is on call went to the backup', error)
+  }
+}
 
 /**
  * Tells who is on call about what is new in each channel since the last time. A channel is marked as read only after the
@@ -39,7 +86,7 @@ export async function notifyOnCall(token: string, now: number): Promise<void> {
   const state = await readOnCall()
   if (!state.confirmed) return
   const to = recipient(state, now)
-  if (!to?.person.slackId) throw new Error(NO_RECIPIENT)
+  if (!to) throw new Error(NO_RECIPIENT)
   const reads = await Promise.allSettled(
     WATCHED_CHANNELS.map(async (channel) => {
       const after = state.seen[channel.id]
@@ -51,7 +98,7 @@ export async function notifyOnCall(token: string, now: number): Promise<void> {
   )
   const read = reads.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
   const notices = read.flatMap((channel) => channel.notices)
-  if (notices.length > 0) await postMessage(token, to.person.slackId, noticeText(notices, slackLink, to.insteadOf))
+  if (notices.length > 0) await tell(token, to, (why) => noticeText(notices, slackLink, why))
   const moved = read.filter(({ id, newest }) => newest !== state.seen[id])
   if (moved.length > 0) {
     const seen = Object.fromEntries(moved.map(({ id, newest }) => [id, newest]))
@@ -100,9 +147,9 @@ export async function notifyFindings(token: string, now: number): Promise<void> 
   const { all, nobody } = deliveries(state, news, now)
   const failures: unknown[] = nobody.length > 0 ? [new Error(NO_RECIPIENT)] : []
   const untold = [...nobody]
-  for (const { person, insteadOf, findings } of all) {
+  for (const { findings, ...to } of all) {
     try {
-      await postMessage(token, person.slackId as string, foundText({ findings, insteadOf }, slackLink, pageAddress))
+      await tell(token, to, (why) => foundText({ findings, ...why }, slackLink, pageAddress))
     } catch (error) {
       failures.push(error)
       untold.push(...findings)

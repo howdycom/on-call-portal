@@ -95,10 +95,12 @@ test('without a Slack ID for who is on call, the backup is told and knows why', 
     phones: {},
     calls: null,
   })
-  assert.equal(recipient(state([]), NOW)?.person.id, 'a')
+  const first = recipient(state([]), NOW)
+  assert.deepEqual([first?.person.id, first?.backup?.id], ['a', 'b'])
+  assert.equal(recipient(state(['b']), NOW)?.backup, undefined)
   const instead = recipient(state(['a']), NOW)
   assert.deepEqual([instead?.person.id, instead?.insteadOf], ['b', 'Name a'])
-  assert.match(noticeText([notice(1, 'T')], plainLink, instead?.insteadOf), /Name a is on call but has no Slack ID/)
+  assert.match(noticeText([notice(1, 'T')], plainLink, instead ?? {}), /Name a is on call but has no Slack ID/)
   assert.equal(recipient(state(['a', 'b', 'c']), NOW), null)
 })
 

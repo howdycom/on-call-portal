@@ -2,7 +2,7 @@ import { SETTINGS, TIME_ZONE } from '../config.ts'
 import { readChannel } from '../sources/slack.ts'
 import { startCall, twilioAccess, type TwilioAccess } from '../sources/twilio.ts'
 import { isAfterHours } from '../zone.ts'
-import { ALERT_CHANNELS, groupAlerts, readAlert, type AlertGroup, type SlackAlert } from './alerts.ts'
+import { ALERT_CHANNELS, groupAlerts, readAlert, ruleOf, type AlertGroup, type SlackAlert } from './alerts.ts'
 import { RuleError } from './changes.ts'
 import { runJob, type Job } from './notify.ts'
 import { current, personById } from './schedule.ts'
@@ -94,13 +94,18 @@ export function nextRound(state: OnCallState, { groups, failure }: Read, now: nu
   const zone = phoneOf(state, 'onCall', now)?.timeZone ?? TIME_ZONE
   const waiting = new Map(
     groups
-      .filter(({ key, latest }) => rules.alerts.some(({ alert }) => alert === key) && !latest.recovered && !latest.warning)
+      .filter(({ key, latest }) => rules.alerts.some(({ alert }) => alert === ruleOf(key)) && !latest.recovered && !latest.warning)
       .filter((group) => !isTaken(group))
       .map(({ key, latest }) => [key, latest.at]),
   )
-  const unknown = (key: string) => failure !== null && !groups.some((group) => group.key === key)
+  const unknown = (key: string) => failure !== null && !groups.some((group) => group.key === key || ruleOf(group.key) === key)
+  // What was saved before each app had its own key has only the monitor, and goes on with every app of it that is waiting.
+  const keysOf = (key: string) => {
+    const apps = [...waiting.keys()].filter((one) => ruleOf(one) === key)
+    return apps.length > 0 ? apps : [key]
+  }
   const round = state.calls
-  const going = (round?.alerts ?? []).filter((key) => waiting.has(key) || unknown(key))
+  const going = (round?.alerts ?? []).flatMap(keysOf).filter((key) => waiting.has(key) || unknown(key))
   // One from the end of the day that is still waiting when the day ends counts too.
   const starting = [...waiting]
     .filter(([, at]) => now - at < FRESH_MS && [at, now].some((moment) => isAfterHours(moment, zone, rules)))
@@ -117,12 +122,14 @@ export function nextRound(state: OnCallState, { groups, failure }: Read, now: nu
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
 
 /** Only what the configuration says is read aloud, never the text of an alert. */
-export const wordsAbout = (alerts: string[], { alerts: known }: CallRules): string =>
-  [
+export function wordsAbout(alerts: string[], { alerts: known }: CallRules): string {
+  const waiting = new Set(alerts.map(ruleOf))
+  return [
     `This is the on-call portal of ${SETTINGS.company}.`,
-    ...known.filter(({ alert }) => alerts.includes(alert)).map(({ says }) => sentence(says)),
+    ...known.filter(({ alert }) => waiting.has(alert)).map(({ says }) => sentence(says)),
     'Nobody has taken it yet. React to it with eyes in Slack, and the calls will stop.',
   ].join(' ')
+}
 
 /** Calls whoever is next. Without a phone, or if that call cannot be made, it goes at once to the other one. */
 async function call(state: OnCallState, round: CallRound, { rules, twilio }: CallAccess, now: number): Promise<Error | null> {

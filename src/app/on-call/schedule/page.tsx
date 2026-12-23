@@ -18,7 +18,7 @@ import {
   weeksFrom,
 } from '../../../lib/on-call/schedule.ts'
 import { noticeText, PEOPLE_CHANNELS, plainLink, recipient, type Notice } from '../../../lib/on-call/notices.ts'
-import { directMessageToken, notifyProblem, tellsFindings } from '../../../lib/on-call/notify.ts'
+import { directMessageToken, notifyProblem, sentToBackup, tellsFindings } from '../../../lib/on-call/notify.ts'
 import { whoAmI } from '../../../lib/on-call/session.ts'
 import { announcement, plainMention, reminders, slackSettings, type SlackMessage } from '../../../lib/on-call/slack.ts'
 import { readOnCall } from '../../../lib/on-call/store.ts'
@@ -63,14 +63,16 @@ interface Status {
 }
 
 /** Whether who is on call is getting direct messages, and what is missing when not. */
-function slackStatus(confirmed: boolean): Status {
+function slackStatus(state: OnCallState, now: number): Status {
   if (process.env.ON_CALL_SLACK_DM === 'off') return { tone: 'neutral', label: 'Off', hint: 'Direct messages were turned off' }
-  const missing = [...(directMessageToken() ? [] : ['Slack is connected']), ...(confirmed ? [] : ['a lead confirms the order'])]
+  const missing = [...(directMessageToken() ? [] : ['Slack is connected']), ...(state.confirmed ? [] : ['a lead confirms the order'])]
   if (missing.length > 0) {
     return { tone: 'neutral', label: 'Waiting', hint: `Direct messages start when ${missing.join(' and ')}` }
   }
   const problem = notifyProblem()
   if (problem) return { tone: 'danger', label: 'Failing', hint: problem }
+  const toBackup = sentToBackup(state, now)
+  if (toBackup) return { tone: 'warn', label: 'To the backup', hint: toBackup }
   return {
     tone: 'ok',
     label: 'On',
@@ -103,7 +105,7 @@ export default async function OnCallPage() {
   const nextMonday = addDays(monday, 7)
   const weeks = weeksFrom(state, today, WEEKS_SHOWN)
   const mondaysOn = slackSettings() !== null && state.confirmed
-  const slack = slackStatus(state.confirmed)
+  const slack = slackStatus(state, now)
   const told = recipient(state, now)?.person
   const calls = callStatus(state, now)
   const phones = CALL_RULES
