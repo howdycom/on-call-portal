@@ -14,15 +14,16 @@ import {
 import { FAILED, MAX_ANSWER, MAX_EARLIER, MAX_QUESTION, type Question } from '../lib/copilot/limits.ts'
 import { Answer } from './answer.tsx'
 
-type Ask = (question: string) => void
+/** With the id of an alert, the answer also has what the team wrote in its thread. */
+type Ask = (question: string, alert?: string) => void
 
 const AskContext = createContext<Ask | null>(null)
 
 /** Asks about one thing of the page. Without a copilot in this portal, there is no button. */
-export function ExplainButton({ question }: { question: string }) {
+export function ExplainButton({ question, alert }: { question: string; alert?: string }) {
   const ask = useContext(AskContext)
   return ask ? (
-    <button type="button" className="explain" onClick={() => ask(question)}>
+    <button type="button" className="explain" onClick={() => ask(question, alert)}>
       Explain this
     </button>
   ) : null
@@ -30,6 +31,7 @@ export function ExplainButton({ question }: { question: string }) {
 
 interface Entry {
   question: string
+  alert?: string
   answer: string
   state: 'writing' | 'done' | 'failed'
   error: string | null
@@ -72,13 +74,13 @@ function useConversation() {
   const running = useRef<AbortController | null>(null)
   useEffect(() => () => running.current?.abort(), [])
 
-  const answerTo = async (text: string) => {
+  const answerTo = async (text: string, alert?: string) => {
     running.current?.abort()
     const stop = new AbortController()
     running.current = stop
     const question = text.trim().slice(0, MAX_QUESTION)
     const before = entries.filter((entry) => entry.state === 'done')
-    const entry: Entry = { question, answer: '', state: 'writing', error: null }
+    const entry: Entry = { question, alert, answer: '', state: 'writing', error: null }
     const update = (change: Partial<Entry>) => {
       if (stop.signal.aborted) return
       Object.assign(entry, change)
@@ -89,6 +91,7 @@ function useConversation() {
       const asked = {
         page: `${window.location.pathname}${window.location.search}`.slice(0, 300),
         question,
+        alert,
         earlier: before
           .slice(-MAX_EARLIER)
           .map((item) => ({ question: item.question, answer: item.answer.slice(0, MAX_ANSWER) })),
@@ -101,15 +104,17 @@ function useConversation() {
     }
   }
 
-  const ask: Ask = (question) => void answerTo(question)
+  const ask: Ask = (question, alert) => void answerTo(question, alert)
+  /** What one writes after an answer is still about the same alert. */
+  const goOn: Ask = (question) => ask(question, entries.at(-1)?.alert)
   const clear = () => {
     running.current?.abort()
     setEntries([])
   }
-  return { entries, ask, clear }
+  return { entries, ask, goOn, clear }
 }
 
-function Turn({ question, answer, state, error, ask }: Entry & { ask: Ask }) {
+function Turn({ question, alert, answer, state, error, ask }: Entry & { ask: Ask }) {
   return (
     <div className="copilot-turn">
       <p className="copilot-question">
@@ -125,7 +130,7 @@ function Turn({ question, answer, state, error, ask }: Entry & { ask: Ask }) {
       {error ? (
         <p className="copilot-error" role="alert">
           {error}{' '}
-          <button type="button" className="btn-text" onClick={() => ask(question)}>
+          <button type="button" className="btn-text" onClick={() => ask(question, alert)}>
             Ask again
           </button>
         </p>
@@ -171,7 +176,7 @@ function QuestionForm({ ask, field }: { ask: Ask; field: RefObject<HTMLTextAreaE
 
 /** The copilot of every page: its button, its panel, and the way for the page to ask it something. */
 export function Copilot({ children }: { children: ReactNode }) {
-  const { entries, ask, clear } = useConversation()
+  const { entries, ask, goOn, clear } = useConversation()
   const [open, setOpen] = useState(false)
   const opener = useRef<HTMLElement | null>(null)
   const panel = useRef<HTMLElement>(null)
@@ -188,9 +193,9 @@ export function Copilot({ children }: { children: ReactNode }) {
     setOpen(false)
     requestAnimationFrame(() => opener.current?.focus())
   }
-  const askNow = (question: string) => {
+  const askNow: Ask = (question, alert) => {
     show(() => panel.current)
-    ask(question)
+    ask(question, alert)
   }
 
   useEffect(() => {
@@ -249,7 +254,7 @@ export function Copilot({ children }: { children: ReactNode }) {
               entries.map((entry, index) => <Turn key={index} {...entry} ask={ask} />)
             )}
           </div>
-          <QuestionForm ask={ask} field={field} />
+          <QuestionForm ask={goOn} field={field} />
         </aside>
       ) : null}
     </AskContext>

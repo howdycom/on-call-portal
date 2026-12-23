@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
 import { productOf } from '../lib/config.ts'
-import type { AlertGroup } from '../lib/on-call/alerts.ts'
+import { alertAbout, type AlertGroup } from '../lib/on-call/alerts.ts'
 import { caseById, caseFor, leadOf } from '../lib/on-call/guide.ts'
 import type { OnCallState } from '../lib/on-call/types.ts'
 import type { Finding, Snapshot } from '../lib/types.ts'
 import { FindingCare } from './alerts.tsx'
 import { ExplainButton } from './copilot.tsx'
 import { GuideLinks, Holder, onDuty, StepList } from './on-call.tsx'
-import { Ago, Out, SEVERITY_LABEL, SEVERITY_TONE, StatusIcon } from './ui.tsx'
+import { Ago, anchorOf, Out, SEVERITY_LABEL, SEVERITY_TONE, StatusIcon } from './ui.tsx'
 
 interface ListProps {
   state: OnCallState
@@ -27,11 +27,12 @@ function Responsible({ finding, state, slack, now, steps }: ListProps & { findin
   )
 }
 
-function FindingRow({ finding, children, ...list }: ListProps & { finding: Finding; children?: ReactNode }) {
-  const { state, now } = list
+function FindingRow({ finding, id, children, ...list }: ListProps & { finding: Finding; id?: string; children?: ReactNode }) {
+  const { state, slack, now } = list
+  const alert = slack.state === 'ok' ? alertAbout(finding, slack.data) : null
   const recovered = finding.severity === 'recovered'
   return (
-    <li className={`finding finding-${finding.severity}`}>
+    <li className={`finding finding-${finding.severity}`} id={id}>
       <StatusIcon tone={SEVERITY_TONE[finding.severity]} size={20} />
       <div className="finding-main">
         <h3>
@@ -50,7 +51,10 @@ function FindingRow({ finding, children, ...list }: ListProps & { finding: Findi
             </span>
           ) : null}
           {finding.part ? <span className="mono">{finding.part}</span> : null}
-          <ExplainButton question={`Explain this problem to me: “${finding.title}”, in ${productOf(finding.product).name}.`} />
+          <ExplainButton
+            question={`Explain this problem to me: “${finding.title}”, in ${productOf(finding.product).name}.`}
+            alert={alert?.latest.id}
+          />
         </p>
       </div>
       {recovered || state.rotations.length === 0 ? null : <Responsible finding={finding} {...list} />}
@@ -66,8 +70,14 @@ export function FindingList({ findings, ...list }: ListProps & { findings: Findi
     <ul className="findings">
       {findings.map((finding) => {
         const known = list.steps ? caseById(caseFor(finding)) : null
+        const first = findings.find(({ product }) => product === finding.product) === finding
         return (
-          <FindingRow key={finding.id} finding={finding} {...list}>
+          <FindingRow
+            key={finding.id}
+            finding={finding}
+            id={first && finding.severity !== 'recovered' ? anchorOf('problem', finding.product) : undefined}
+            {...list}
+          >
             {known ? (
               <details className="finding-steps">
                 <summary>What to do</summary>

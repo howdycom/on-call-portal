@@ -40,7 +40,7 @@ When it looks right, [put it on Google Cloud](docs/deploy.md) with Terraform, be
 
 | Page | What it says | Where it comes from |
 | --- | --- | --- |
-| Home | How each product is, who is on it this week, and what needs attention | The rules in `src/lib/status.ts`, over everything below. Of the pull requests, only a merge queue that does not move |
+| Home | How each product is, who is on it this week, and what needs attention. The state of a product takes you to its problem | The rules in `src/lib/status.ts`, over everything below. Of the pull requests, only a merge queue that does not move |
 | On call | What is failing now, who leads it and what to do. Also the guide for each case, and the schedule | The schedule, the guide of your configuration, and the reactions in Slack |
 | Releases | What is live, what goes out next, what stops it, and in which release a pull request went out | GitHub Actions, pull requests and releases |
 | Health | Services, scheduled tasks, health checks and databases | Cloud Run, Cloud Scheduler, Cloud SQL, Cloud Monitoring, and your health addresses |
@@ -81,7 +81,8 @@ With a key of the [Claude API](https://platform.claude.com), every page has a co
 
 ![The copilot explains a failing task, next to the list of problems](assets/screenshots/copilot.png)
 
-- It answers only from what the portal shows, and links each answer to its source. What the portal does not know, such as the cause of an error, it says, with where to look.
+- It answers only from what the portal shows, and links each answer to its source. What the portal does not know, it says, with where to look.
+- “Explain this” next to an alert also reads its thread in Slack, so the answer has the cause that the team found, what they decided, and who said it. If nobody wrote there, it says so. It has no access to Sentry or Datadog.
 - It only reads. It cannot approve, release, react or write to anybody.
 - It does not compare people.
 - Each person can ask 40 questions in an hour. The key is on the server, and [SECURITY.md](SECURITY.md) says what goes to Anthropic.

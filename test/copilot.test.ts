@@ -7,7 +7,8 @@ import { POST } from '../src/app/api/copilot/route.ts'
 import { portalData } from '../src/lib/copilot/data.ts'
 import { MAX_EARLIER, MAX_QUESTION } from '../src/lib/copilot/limits.ts'
 import { hasCopilot, mayAsk, QUESTIONS_PER_HOUR } from '../src/lib/copilot/question.ts'
-import { refreshScope } from '../src/lib/data.ts'
+import { getAlerts, refreshScope } from '../src/lib/data.ts'
+import type { AlertGroup } from '../src/lib/on-call/alerts.ts'
 import { readOnCall } from '../src/lib/on-call/store.ts'
 import { claudeSays } from './support/claude.ts'
 import { AUDIENCE, signedIn, signInKeys } from './support/request.ts'
@@ -89,12 +90,13 @@ test('a question gets the answer of Claude, with what the portal knows and only 
       content: 'Ada Reyes, from the on-call team, asks from this page of the portal: /releases?product=shop\n\nIs PR 1480 live?',
     },
   ])
-  const [rules, data, pulls] = system.map((block) => block.text) as [string, string, string]
+  const [rules, data, pulls, alert] = system.map((block) => block.text) as [string, string, string, string]
   assert.match(rules, /Never compare, rank or measure people/)
   assert.match(rules, /<guide>/)
   assert.match(data, /The export license check keeps failing/)
   assert.match(pulls, /It is in release #4821\. Release #4821 needs an approval/)
-  assert.deepEqual(system.map((block) => Boolean(block.cache_control)), [true, true, false])
+  assert.match(alert, /The question does not come from an alert/)
+  assert.deepEqual(system.map((block) => Boolean(block.cache_control)), [true, true, false, false])
   assert.doesNotMatch(JSON.stringify(system), /@example\.com|a-key/)
   assert.deepEqual(logged(), [])
 })
@@ -109,6 +111,87 @@ test('who is not in the on-call team can ask too, and the conversation goes alon
     { role: 'assistant', content: 'Ada.' },
     { role: 'user', content: 'Somebody who is not in the on-call team asks from this page of the portal: /\n\nAnd next?' },
   ])
+})
+
+/** The alerts of Acme as the portal knows them, and what it asks Slack for. */
+async function alertsOfAcme(more: (address: URL) => Response | null = () => null) {
+  forget()
+  const threads: string[] = []
+  connect(NOW, (address: string, init?: RequestInit) => {
+    const url = new URL(address)
+    if (url.pathname === '/api/conversations.replies') threads.push(`${url.searchParams.get('channel')}-${url.searchParams.get('ts')}`)
+    return more(url) ?? outside(address, init)
+  })
+  const alerts = await getAlerts()
+  assert.equal(alerts.state, 'ok')
+  const idOf = (title: RegExp) => (alerts.data.find(({ latest }) => title.test(latest.title)) as AlertGroup).latest.id
+  return { idOf, threads }
+}
+const aboutAlert = () => JSON.parse((sent.at(-1)?.system[3]?.text ?? '').split('\n')[1] as string)
+
+test('a question about an alert goes with what the team wrote in its thread, and in no other', async () => {
+  const { idOf, threads } = await alertsOfAcme()
+  const id = idOf(/Payments take longer/)
+  answers = [() => claudeSays(['Ada says that it is the bank. See [#1712](https://github.com/acme/shop/pull/1712).'])]
+  const response = await ask({ page: '/on-call', question: 'Explain this alert to me.', alert: id, earlier: [] })
+  assert.match(await response.text(), /\[#1712\]\(https:\/\/github\.com\/acme\/shop\/pull\/1712\)/)
+  const { title, messagesInSlackThisWeek, thread } = aboutAlert()
+  assert.deepEqual([title, messagesInSlackThisWeek], ['Payments take longer than 5 seconds', 1])
+  assert.equal(thread.of, 'Tue 22 Dec, 15:23')
+  assert.deepEqual(
+    thread.replies.map((reply: { who: string; text: string }) => [reply.who, reply.text]),
+    [
+      ['Ada Reyes', 'Payments go through, but they are slow. The bank says that it is them, and that it takes them a few hours.'],
+      ['Grace Lin', 'Ada Reyes should we tell support?'],
+      ['Ada Reyes', 'Yes, I told them. With #1712 https://github.com/acme/shop/pull/1712 a slow payment tries again by itself.'],
+    ],
+  )
+  assert.deepEqual(threads, [id])
+  assert.doesNotMatch(sent[0]?.system[1]?.text ?? '', /The bank says/)
+})
+
+test('an alert that repeated after the page was opened is still the one that was asked about', async () => {
+  const again = { ts: `${NOW / 1000 - 60}.000100`, bot_id: 'B1', text: '<https://app.datadoghq.com/monitors/8801|Triggered: Payments again>' }
+  const before = { ts: `${NOW / 1000 - 9000}.000100`, bot_id: 'B1', text: '<https://app.datadoghq.com/monitors/8801|Triggered: Payments>' }
+  const { idOf, threads } = await alertsOfAcme((url) => {
+    if (url.pathname === '/api/conversations.replies') return Response.json({ ok: true, messages: [before, { ts: again.ts, user: 'UOTHER001', text: 'On it' }] })
+    return url.searchParams.get('channel') === 'C0000000002' ? Response.json({ ok: true, messages: [again, before] }) : null
+  })
+  answers = [() => claudeSays(['It repeats.'])]
+  const first = idOf(/Payments again/).replace(again.ts, before.ts)
+  await (await ask({ ...QUESTION, alert: first })).text()
+  assert.deepEqual(threads, [first])
+  assert.deepEqual([aboutAlert().title, aboutAlert().messagesInSlackThisWeek], ['Payments again', 2])
+  assert.equal(aboutAlert().thread.replies[0].who, 'somebody outside the on-call team')
+})
+
+test('only the alerts that the portal shows can be asked about', async () => {
+  const { threads } = await alertsOfAcme()
+  for (const alert of ['C0000000002-1.2', 'C0000000004-1798000000.000100']) {
+    answers = [() => claudeSays(['I do not have it.'])]
+    await (await ask({ ...QUESTION, alert })).text()
+    assert.match(aboutAlert().noData, /no longer has this alert/)
+  }
+  assert.deepEqual(threads, [])
+})
+
+test('when a thread or Slack cannot be read, the copilot knows that it is missing', async () => {
+  const { idOf } = await alertsOfAcme((url) =>
+    url.pathname === '/api/conversations.replies' ? Response.json({ ok: false, error: 'missing_scope' }) : null,
+  )
+  const id = idOf(/Payments take longer/)
+  answers = [() => claudeSays(['The thread could not be read.']), () => claudeSays(['Slack does not answer.'])]
+  await (await ask({ ...QUESTION, alert: id })).text()
+  assert.equal(aboutAlert().replies, 3)
+  assert.deepEqual(aboutAlert().thread, { noData: 'The Slack app has no permission to read this thread.' })
+  assert.deepEqual(logged(), ['The thread of an alert could not be read'])
+
+  forget()
+  connect(NOW, (address: string, init?: RequestInit) =>
+    address.includes('slack.com') ? new Response('', { status: 500 }) : outside(address, init),
+  )
+  await (await ask({ ...QUESTION, alert: id })).text()
+  assert.match(aboutAlert().noData, /Slack answered with an error/)
 })
 
 test('without a key there is no copilot', async () => {
@@ -138,6 +221,10 @@ test('what is not a question is refused before anything is read', async () => {
     { ...QUESTION, question: 'a'.repeat(MAX_QUESTION + 1) },
     { ...QUESTION, page: 'https://evil.example/' },
     { ...QUESTION, more: true },
+    { ...QUESTION, alert: '' },
+    { ...QUESTION, alert: 'C0000000002' },
+    { ...QUESTION, alert: 'C0000000002-1.2&limit=9' },
+    { ...QUESTION, alert: `C${'0'.repeat(60)}-1.2` },
     { ...QUESTION, earlier: Array(MAX_EARLIER + 1).fill(turn) },
     { ...QUESTION, earlier: [{ ...turn, role: 'system' }] },
   ]
@@ -201,6 +288,7 @@ test('when the person leaves, Claude stops writing', async () => {
 })
 
 test('what could not be read says so, and an old copy says from when it is', async () => {
+  forget()
   const state = await readOnCall()
   const fresh = JSON.parse((await portalData(state, [])).now)
   assert.equal(fresh.products[0].health.services, 'Not checked by the portal')

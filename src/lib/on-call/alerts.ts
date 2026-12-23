@@ -73,7 +73,7 @@ function textsOf(node: unknown): string[] {
   return [...own, ...plain, ...['blocks', 'elements', 'fields', 'attachments'].flatMap((key) => textsOf(node[key]))]
 }
 
-const decode = (text: string) => text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
+export const decode = (text: string) => text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
 
 const SENTRY = /<https:\/\/[^|>\s]*sentry\.io\/issues\/(\d+)[^|>]*\|\*?([^>]*?)\*?>/
 const MONITOR = /<https:\/\/[^|>\s]*datadoghq\.com\/monitors\/(\d+)[^|>]*\|([^>]*)>/
@@ -132,7 +132,7 @@ function describe(text: string, sender: string): Pick<SlackAlert, 'key' | 'sourc
   return title ? { key: `other-${title}`, source: sender, title, recovered: false, warning: false } : null
 }
 
-const textOf = (message: SlackHistoryMessage) => [...new Set(textsOf(message))].join('\n')
+export const textOf = (message: SlackHistoryMessage) => [...new Set(textsOf(message))].join('\n')
 
 /** Tests of an alert and good news, which nobody has to look at. */
 export function isNoise(message: SlackHistoryMessage): boolean {

@@ -4,9 +4,12 @@ import userEvent from '@testing-library/user-event'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'vitest'
 import { connect } from '../demo/network.mjs'
+import { AlertList } from '../src/components/alerts.tsx'
 import { Answer } from '../src/components/answer.tsx'
 import { Copilot, ExplainButton } from '../src/components/copilot.tsx'
+import { FindingList } from '../src/components/findings.tsx'
 import { MAX_EARLIER, MAX_QUESTION, type Question } from '../src/lib/copilot/limits.ts'
+import { broken, finding, group, NOW, ok, team } from './support/fixtures.ts'
 
 /** The answers of the server, which each test writes by hand. The route has its own tests, in copilot.test.ts. */
 class Reply {
@@ -170,6 +173,51 @@ test('a failure says what the portal says about it, and the same question can be
   assert.ok(!screen.queryByRole('alert'))
   assert.deepEqual(new Set(sent.map(({ asked }) => asked.question)).size, 1)
   assert.deepEqual(sent.at(-1)?.asked.earlier, [])
+})
+
+test('about an alert, the question says which one, and so does what comes after it', async () => {
+  const user = userEvent.setup()
+  answers = [said('It is the disk.'), () => new Response('', { status: 502 }), said('Ana.'), said('Beto.')]
+  const twins = [group({ id: 'C1-1.1', key: 'a' }), group({ id: 'C1-2.2', key: 'b' })]
+  render(
+    <Copilot>
+      <AlertList slack={ok(twins)} findings={[]} state={team()} now={NOW} />
+    </Copilot>,
+  )
+  await user.click(screen.getAllByRole('button', { name: 'Explain this' })[1] as HTMLElement)
+  await screen.findByText('It is the disk.')
+  await waitFor(() => assert.ok(document.activeElement === panel()))
+  await user.type(field(), 'Who said it?{Enter}')
+  await user.click(await screen.findByRole('button', { name: 'Ask again' }))
+  await screen.findByText('Ana.')
+  assert.deepEqual(sent.map(({ asked }) => asked.alert), ['C1-2.2', 'C1-2.2', 'C1-2.2'])
+
+  await user.click(button('Start over'))
+  await user.click(button('Who is on call, and who is next?'))
+  await screen.findByText('Beto.')
+  assert.equal(sent.at(-1)?.asked.alert, undefined)
+})
+
+test('a problem that also has an alert in Slack asks with it, and one that does not asks without', async () => {
+  const user = userEvent.setup()
+  answers = [said('One.'), said('Two.'), said('Three.')]
+  const problems = [finding(), finding({ id: 'other', part: 'studio-other', title: 'Another one' })]
+  const slack = ok([group({ id: 'C1-3.3', names: ['studio-thumbnails'] })])
+  const list = (snapshot: Parameters<typeof FindingList>[0]['slack']) => (
+    <Copilot>
+      <FindingList findings={problems} state={team()} slack={snapshot} now={NOW} />
+    </Copilot>
+  )
+  const { rerender } = render(list(slack))
+  const [first, second] = screen.getAllByRole('button', { name: 'Explain this' }) as [HTMLElement, HTMLElement]
+  await user.click(first)
+  await screen.findByText('One.')
+  await user.click(second)
+  await screen.findByText('Two.')
+  rerender(list(broken('Slack does not answer')))
+  await user.click(first)
+  await screen.findByText('Three.')
+  assert.deepEqual(sent.map(({ asked }) => asked.alert), ['C1-3.3', undefined, undefined])
 })
 
 test('in a portal without a copilot, nothing offers it', () => {

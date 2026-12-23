@@ -140,7 +140,7 @@
         "name": "#studio-alerts",
         "href": "https://acme.slack.com/archives/C0000000003",
         "arrives": "Studio errors, and the export losing its license.",
-        "needs": "Follow the runbook in the alert"
+        "needs": "Follow its runbook, or read its thread"
       },
       {
         "name": "#support",

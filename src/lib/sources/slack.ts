@@ -1,5 +1,6 @@
 import { request } from '../http.ts'
-import { ALERT_CHANNELS, groupAlerts, readAlert, type AlertGroup, type SlackHistoryMessage } from '../on-call/alerts.ts'
+import { ALERT_CHANNELS, groupAlerts, readAlert, type AlertGroup, type SlackAlert, type SlackHistoryMessage } from '../on-call/alerts.ts'
+import type { Thread } from '../on-call/thread.ts'
 
 const DAYS_READ = 7
 const PAGE_SIZE = 200
@@ -36,6 +37,16 @@ export async function readChannel(token: string, id: string, name: string, oldes
     if (!cursor) break
   }
   return messages
+}
+
+/** The message of an alert and the replies in its thread, as they are now. Nothing of it is kept. */
+export async function loadThread({ id }: SlackAlert, token = process.env.ON_CALL_SLACK_TOKEN): Promise<Thread> {
+  if (!token) throw new Error(NOT_CONNECTED)
+  const [channel, ts] = id.split('-') as [string, string]
+  const query = new URLSearchParams({ channel, ts, limit: String(PAGE_SIZE) })
+  const answer = await request<HistoryAnswer>('Slack', `https://slack.com/api/conversations.replies?${query}`, { token })
+  if (!answer.ok || !answer.messages?.length) throw new Error(slackProblem('this thread', answer.error))
+  return answer.messages as Thread
 }
 
 /** Writes to a channel, or to a person when it gets the ID of one. */
