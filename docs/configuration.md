@@ -41,7 +41,7 @@ Each one of `products` has:
 
 ## The merge queue
 
-`mergeQueue` is for the products whose pull requests go in one at a time with [howdycom/merge-queue](https://github.com/howdycom/merge-queue). The portal shows which one is merging, the ones that come next with the reason for each place, and the ones that the queue passes over. If something could go in and nothing did for 3 hours, without a release that pauses the merges, it says that the queue is not moving.
+`mergeQueue` is for the products whose pull requests go in one at a time with [howdycom/merge-queue](https://github.com/howdycom/merge-queue). The portal shows which one has the turn, the ones that come next with the reason for each place, and the ones that the queue passes over. If something could go in and nothing did for 3 hours, without a release that pauses the merges, it says that the queue is not moving.
 
 The portal works out the order with the same rules as the action, so give both the same values. With `{}`, all of them are the ones below.
 

@@ -26,7 +26,7 @@ async function read(world: Parameters<typeof githubQueue>[0]) {
   return { queue, asked: github.asked }
 }
 
-test('the queue says what is merging, what goes next in order, and what it passes over', async () => {
+test('the queue says which one has the turn, what goes next in order, and what it passes over', async () => {
   const { queue, asked } = await read({
     pages: [
       [

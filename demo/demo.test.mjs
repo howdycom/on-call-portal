@@ -47,7 +47,7 @@ test('every product has releases, open and merged pull requests, and a stage', a
   assert.deepEqual(stages, { shop: 'Needs approval', studio: 'Go / No-Go open', finder: 'Nothing in progress' })
 })
 
-test('one queue waits for its release, another one is merging, and none of them is stuck', async () => {
+test('one queue waits for its release, in another one somebody has the turn, and none of them is stuck', async () => {
   const queues = await Promise.all(PRODUCTS.filter((item) => item.mergeQueue).map((item) => loadMergeQueue(item.id, item.mergeQueue)))
   assert.deepEqual(
     queues.map(({ product, merging, next, skipped }) => [product, merging?.reason ?? null, next.length, skipped.length]),

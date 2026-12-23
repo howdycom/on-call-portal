@@ -33,25 +33,23 @@ const Pulls = ({ pulls, from }: { pulls: QueuedPull[]; from: number }) => (
   </ol>
 )
 
-function InOrder({ queue, paused, now }: { queue: MergeQueue; paused: boolean; now: number }) {
-  const { merging, next, skipped } = queue
+function InOrder({ queue: { merging, next, skipped }, now }: { queue: MergeQueue; now: number }) {
   const rest = next.slice(SHOWN)
   return (
     <>
       {merging ? (
         <div className="queue-now">
-          <Badge tone="info">{paused ? 'Has the turn' : 'Merging now'}</Badge>
+          <Badge tone="info">Has the turn</Badge>
           <Pull pull={merging}>
-            {merging.reason}
             {merging.since ? (
               <>
-                . Its turn started <Ago time={merging.since} now={now} />
+                Started <Ago time={merging.since} now={now} />
               </>
             ) : null}
           </Pull>
         </div>
       ) : (
-        <p className="muted">{next.length > 0 ? 'Nothing is merging right now.' : 'Nothing is waiting to merge.'}</p>
+        <p className="muted">{next.length > 0 ? 'Nobody has the turn right now.' : 'Nothing is waiting to merge.'}</p>
       )}
       {next.length > 0 ? <Pulls pulls={next.slice(0, SHOWN)} from={1} /> : null}
       {rest.length > 0 ? (
@@ -98,12 +96,12 @@ async function Queue({ product: { id, name }, now }: { product: ProductConfig; n
           </span>
         </p>
       ) : null}
-      <InOrder queue={queue.data} paused={pause !== null} now={now} />
+      <InOrder queue={queue.data} now={now} />
     </article>
   )
 }
 
-/** What is merging now and what goes in after it. A long queue takes a while to read, so nothing else waits for it. */
+/** Which one has the turn and what goes in after it. A long queue takes a while to read, so nothing else waits for it. */
 export function MergeQueues({ products, now }: { products: ProductConfig[]; now: number }) {
   const queues = products.filter((product) => product.mergeQueue)
   if (queues.length === 0) return null

@@ -23,7 +23,7 @@ afterEach(() => void vi.useRealTimers())
 const folds = (card: HTMLElement) => [...card.querySelectorAll('details')].map((fold) => [wordsOf(fold.querySelector('summary')), fold.open])
 const items = (list: Element) => [...list.querySelectorAll('li')].map(wordsOf)
 
-test('the page says what merges now, what comes next and what is passed over, for each product with a queue', async () => {
+test('the page says which one has the turn, what comes next and what is passed over, for each product with a queue', async () => {
   connect(NOW)
   const page = await serve(<MergeQueues products={PRODUCTS} now={NOW} />)
   assert.deepEqual(
@@ -32,7 +32,7 @@ test('the page says what merges now, what comes next and what is passed over, fo
   )
 
   const shop = under(page, 'Shop')
-  assert.match(wordsOf(shop), /Merges are paused while release #\d+ is open\. See why.*Nothing is merging right now\./)
+  assert.match(wordsOf(shop), /Merges are paused while release #\d+ is open\. See why.*Nobody has the turn right now\./)
   const [first, rest] = shop.querySelectorAll('ol')
   assert.deepEqual(
     items(first as Element).map((item) => item.replace(/^(\d).*\. (.+)$/, '$1 $2')),
@@ -47,16 +47,16 @@ test('the page says what merges now, what comes next and what is passed over, fo
   assert.match(wordsOf(shop), /Merge conflict/)
 
   const finder = under(page, 'Finder')
-  assert.match(wordsOf(finder), /Merging now\[FND-97\] Rank new products higher#\d+, by \w+\. Has a ticket\. Its turn started 14 min ago/)
+  assert.match(wordsOf(finder), /Has the turn\[FND-97\] Rank new products higher#\d+, by \w+\. Started 14 min ago/)
   assert.deepEqual(folds(finder), [['1 pull request marked as ready but passed over', false]])
   assert.ok(!wordsOf(finder).includes('paused'))
 })
 
-test('a turn during a release is not a merge, and what is not known is left out', async () => {
+test('what is not known about the one with the turn is left out', async () => {
   const turn = queueNode(5, { labels: ['merge-queue: processing'], author: null })
   connect(NOW, githubQueue({ pages: [[turn]] }).answer)
   const page = await serve(<MergeQueues products={[productOf('shop')]} now={NOW} />)
-  assert.match(wordsOf(under(page, 'Shop')), /Has the turnChange 5#5\. No ticket$/)
+  assert.match(wordsOf(under(page, 'Shop')), /Has the turnChange 5#5\.$/)
   assert.equal(page.querySelectorAll('ol, details').length, 0)
 })
 

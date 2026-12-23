@@ -94,7 +94,7 @@ const stageOf = ({ badge, title, detail, since, steps, link, target, opensAt, pa
 
 /** The same as in the page: the order in which they go in, and why each one is where it is. */
 const queueOf = ({ merging, next, skipped, lastMergeAt }: MergeQueue) => ({
-  mergingNow: merging && { ...merging, since: at(merging.since) },
+  hasTheTurn: merging && { ...merging, since: at(merging.since) },
   nextInOrder: next,
   passedOverUntilFixed: skipped,
   lastMergeAt: at(lastMergeAt),
