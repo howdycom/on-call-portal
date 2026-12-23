@@ -31,7 +31,9 @@ test('the first lead of the configuration can add the rest of the team', async (
 test('pages say the hours and the products of the configuration, and leave out the channels it does not have', async () => {
   assert.equal(TIME_ZONE_LABEL, 'New York time')
   assert.deepEqual(WATCHED_CHANNELS, [])
-  assert.match(wordsOf(await serve(<SchedulePage />)), /Turns change on Mondays at 10:00, New York time\./)
+  const schedule = wordsOf(await serve(<SchedulePage />))
+  assert.match(schedule, /Turns change on Mondays at 10:00, New York time\./)
+  assert.doesNotMatch(schedule, /Calls after hours|phone/)
   const now = await serve(<OnCallPage />)
   assert.match(wordsOf(now), /One team for App/)
   assert.doesNotMatch(wordsOf(now), /Also watch/)

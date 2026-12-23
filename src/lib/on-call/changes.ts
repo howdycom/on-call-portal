@@ -12,6 +12,7 @@ import {
   segmentsOf,
   SLOT_LABEL,
 } from './schedule.ts'
+import { isZone } from '../zone.ts'
 import type { Cover, Day, OnCallState, Person, Slot } from './types.ts'
 
 /** A change the rules do not allow. Its message is written for the person who asked for it. */
@@ -162,5 +163,44 @@ export function removePerson(state: OnCallState, id: string, actor: Person, toda
     throw new RuleError('The team needs at least one lead.')
   return record(state, actor, now, `Took ${person.name} out of the team`, {
     people: state.people.filter((item) => item.id !== id),
+    phones: phonesWithout(state, id),
   })
+}
+
+const phonesWithout = (state: OnCallState, id: string) =>
+  Object.fromEntries(Object.entries(state.phones).filter(([owner]) => owner !== id))
+
+/** Everybody looks after their own phone, and a lead can do it for the rest. */
+function phoneOwner(state: OnCallState, id: string, actor: Person): Person {
+  if (id !== actor.id && !actor.lead) throw new RuleError('Only a lead can change the phone of somebody else.')
+  const person = personById(state, id)
+  if (!person) throw new RuleError('That person is not in the team any more.')
+  return person
+}
+
+const whosePhone = (person: Person, actor: Person) => (person.id === actor.id ? 'their own phone' : `the phone of ${person.name}`)
+
+export interface PhoneRequest {
+  personId: string
+  /** Empty to keep the one that is saved. */
+  number: string
+  timeZone: string
+}
+
+/** The history says that a phone changed, never which one it is. */
+export function savePhone(state: OnCallState, request: PhoneRequest, actor: Person, now: number): OnCallState {
+  const person = phoneOwner(state, request.personId, actor)
+  const number = request.number.replace(/[\s().-]/g, '') || state.phones[person.id]?.number
+  if (!number || !/^\+[1-9]\d{7,14}$/.test(number)) {
+    throw new RuleError('Write the whole number, with + and the country code, such as +1 555 010 0100.')
+  }
+  if (!isZone(request.timeZone)) throw new RuleError('Choose a time zone.')
+  const phones = { ...state.phones, [person.id]: { number, timeZone: request.timeZone } }
+  return record(state, actor, now, `Saved ${whosePhone(person, actor)}`, { phones })
+}
+
+export function removePhone(state: OnCallState, id: string, actor: Person, now: number): OnCallState {
+  const person = phoneOwner(state, id, actor)
+  if (!state.phones[id]) throw new RuleError(`${person.name} has no phone here.`)
+  return record(state, actor, now, `Removed ${whosePhone(person, actor)}`, { phones: phonesWithout(state, id) })
 }

@@ -49,6 +49,29 @@ export interface FoundProblem {
   gone: number | null
 }
 
+/** Kept apart from the person, so that nothing that shows the team can show the number. */
+export interface Phone {
+  /** With + and the country code. */
+  number: string
+  /** Where that person is, to know when it is after hours for them. */
+  timeZone: string
+}
+
+/** What a page can show of a phone. */
+export interface PhoneView {
+  /** Its last two digits. */
+  ends: string
+  timeZone: string
+}
+
+/** The calls about the urgent alerts that nobody has taken yet. */
+export interface CallRound {
+  alerts: string[]
+  made: number
+  /** When the last one was made. */
+  at: number
+}
+
 export interface OnCallState {
   version: number
   people: Person[]
@@ -62,6 +85,9 @@ export interface OnCallState {
   seen: Record<string, string>
   /** The problems of now, by the id of each finding. */
   found: Record<string, FoundProblem>
+  /** The phone of each person that has one, by the id of the person. */
+  phones: Record<string, Phone>
+  calls: CallRound | null
 }
 
 export interface Segment {

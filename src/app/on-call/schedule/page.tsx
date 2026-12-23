@@ -3,8 +3,9 @@ import { OnCallViews } from '../../../components/on-call.tsx'
 import { RotationEditor, ScheduleTable, TeamList } from '../../../components/on-call-editor.tsx'
 import { Ago, Badge, Panel, Section, StatusIcon, type Tone } from '../../../components/ui.tsx'
 import { TIME_ZONE_LABEL } from '../../../lib/config.ts'
-import { formatDayClock } from '../../../lib/format.ts'
+import { formatDayClock, list } from '../../../lib/format.ts'
 import { ALERT_CHANNELS } from '../../../lib/on-call/alerts.ts'
+import { CALL_EVERY_MINUTES, CALL_RULES, callHours, callProblem, phoneViews, withoutPhone } from '../../../lib/on-call/calls.ts'
 import {
   addDays,
   dayLabel,
@@ -22,6 +23,7 @@ import { whoAmI } from '../../../lib/on-call/session.ts'
 import { announcement, plainMention, reminders, slackSettings, type SlackMessage } from '../../../lib/on-call/slack.ts'
 import { readOnCall } from '../../../lib/on-call/store.ts'
 import type { Day, OnCallState, Role } from '../../../lib/on-call/types.ts'
+import { twilioAccess } from '../../../lib/sources/twilio.ts'
 
 export const metadata: Metadata = { title: 'On-call schedule' }
 export const dynamic = 'force-dynamic'
@@ -54,8 +56,14 @@ function SlackPreview({ message, when }: { message: Omit<SlackMessage, 'key' | '
   )
 }
 
+interface Status {
+  tone: Tone
+  label: string
+  hint: string
+}
+
 /** Whether who is on call is getting direct messages, and what is missing when not. */
-function slackStatus(confirmed: boolean): { tone: Tone; label: string; hint: string } {
+function slackStatus(confirmed: boolean): Status {
   if (process.env.ON_CALL_SLACK_DM === 'off') return { tone: 'neutral', label: 'Off', hint: 'Direct messages were turned off' }
   const missing = [...(directMessageToken() ? [] : ['Slack is connected']), ...(confirmed ? [] : ['a lead confirms the order'])]
   if (missing.length > 0) {
@@ -70,6 +78,22 @@ function slackStatus(confirmed: boolean): { tone: Tone; label: string; hint: str
   }
 }
 
+/** The same, for the calls after hours. */
+function callStatus(state: OnCallState, now: number): Status {
+  if (process.env.ON_CALL_CALLS !== 'on') return { tone: 'neutral', label: 'Off', hint: 'Nobody is called yet' }
+  const missing = [
+    ...(process.env.ON_CALL_SLACK_TOKEN ? [] : ['Slack is connected']),
+    ...(twilioAccess() ? [] : ['Twilio is connected']),
+    ...(state.confirmed ? [] : ['a lead confirms the order']),
+  ]
+  if (missing.length > 0) return { tone: 'neutral', label: 'Waiting', hint: `The calls start when ${list(missing)}` }
+  const problem = callProblem()
+  if (problem) return { tone: 'danger', label: 'Failing', hint: problem }
+  const nobody = withoutPhone(state, now).map(({ name }) => name)
+  if (nobody.length > 0) return { tone: 'warn', label: 'Incomplete', hint: `No phone yet for ${list(nobody)}` }
+  return { tone: 'ok', label: 'On', hint: 'Urgent alerts after hours also call' }
+}
+
 export default async function OnCallPage() {
   const state = await readOnCall()
   const { email, person: me } = await whoAmI(state)
@@ -81,6 +105,10 @@ export default async function OnCallPage() {
   const mondaysOn = slackSettings() !== null && state.confirmed
   const slack = slackStatus(state.confirmed)
   const told = recipient(state, now)?.person
+  const calls = callStatus(state, now)
+  const phones = CALL_RULES
+    ? { saved: phoneViews(state), me: me?.id ?? null, hours: callHours(CALL_RULES), canTry: twilioAccess() !== null }
+    : null
   const exchanges = Object.fromEntries(
     weeks.flatMap((week) =>
       SLOTS.map((slot) => [
@@ -180,8 +208,21 @@ export default async function OnCallPage() {
               ))}
             </ul>
           </Panel>
+          {CALL_RULES ? (
+            <Panel title="Calls after hours" aside={<Badge tone={calls.tone}>{calls.label}</Badge>} hint={calls.hint}>
+              <p className="muted">
+                From {callHours(CALL_RULES)}, where the person on call is. Who is on call gets a call at once and another{' '}
+                {CALL_EVERY_MINUTES} minutes later, and then the backup. A 👀 in Slack stops them.
+              </p>
+              <ul className="changes">
+                {CALL_RULES.alerts.map(({ alert, says }) => (
+                  <li key={alert}>{says}</li>
+                ))}
+              </ul>
+            </Panel>
+          ) : null}
           <Panel title="Team" hint={teamHint}>
-            <TeamList people={state.people} version={state.version} canEdit={me?.lead ?? false} />
+            <TeamList people={state.people} version={state.version} canEdit={me?.lead ?? false} phones={phones} />
           </Panel>
           <Panel
             title="History"

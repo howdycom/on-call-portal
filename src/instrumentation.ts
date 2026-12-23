@@ -9,6 +9,12 @@ export async function register() {
     setInterval(() => void notifyRound(token), 60_000)
     void notifyRound(token)
   }
+  const { callAccess, callRound } = await import('./lib/on-call/calls.ts')
+  const access = callAccess()
+  if (access) {
+    setInterval(() => void callRound(access), 60_000)
+    void callRound(access)
+  }
   const slack = slackSettings()
   if (!slack) return
   const send = () =>

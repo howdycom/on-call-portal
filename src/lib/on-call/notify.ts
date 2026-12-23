@@ -19,7 +19,7 @@ export const tellsFindings = (env: Record<string, string | undefined> = process.
 
 const NO_RECIPIENT = 'The portal does not know the Slack ID of who is on call or of the backup.'
 
-interface Job {
+export interface Job {
   busy: boolean
   problem: string | null
 }
@@ -103,7 +103,7 @@ export async function notifyFindings(token: string, now: number): Promise<void> 
 }
 
 /** Skipped while the one before is still running, so nothing is said twice. */
-async function runJob(job: Job, about: string, work: () => Promise<void>): Promise<void> {
+export async function runJob(job: Job, about: string, work: () => Promise<void>): Promise<void> {
   if (job.busy) return
   job.busy = true
   try {

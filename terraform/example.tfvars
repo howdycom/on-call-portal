@@ -16,4 +16,13 @@ github_app_secrets = {
 slack_token_secret   = "on-call-portal-slack-token"
 anthropic_key_secret = "on-call-portal-anthropic-key"
 
+# Calls after hours. Turn them on when the team has tried them from Schedule.
+# twilio_secrets = {
+#   account = "on-call-portal-twilio-account"
+#   key     = "on-call-portal-twilio-key"
+#   secret  = "on-call-portal-twilio-secret"
+# }
+# twilio_from = "+15550100100"
+# phone_calls = true
+
 # domain = "oncall.example.com"

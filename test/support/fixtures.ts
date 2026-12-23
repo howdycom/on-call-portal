@@ -43,6 +43,8 @@ export const team = (over: Partial<OnCallState> = {}): OnCallState => ({
   sent: [],
   seen: {},
   found: {},
+  phones: {},
+  calls: null,
   ...over,
 })
 
@@ -180,6 +182,7 @@ export const alert = (over: Partial<SlackAlert> = {}): SlackAlert => ({
   at: NOW - 2 * HOUR,
   url: 'https://slack.test/1',
   recovered: false,
+  warning: false,
   replies: 0,
   eyes: [],
   checks: [],

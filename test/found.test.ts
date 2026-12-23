@@ -36,6 +36,7 @@ const alertAt = (at: number, over: Partial<SlackAlert> = {}): AlertGroup => {
     at,
     url: 'https://slack.test/1',
     recovered: false,
+    warning: false,
     replies: 0,
     eyes: [],
     checks: [],
@@ -202,6 +203,8 @@ const team = (withoutSlack: string[] = []): OnCallState => ({
   sent: [],
   seen: {},
   found: {},
+  phones: {},
+  calls: null,
 })
 const release = finding({ id: 'release-shop', kind: 'release', product: 'shop', title: 'The last production release failed' })
 

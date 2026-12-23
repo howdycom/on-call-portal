@@ -17,6 +17,8 @@ const state: OnCallState = {
   sent: [],
   seen: {},
   found: {},
+  phones: {},
+  calls: null,
 }
 
 test('a round tells what is new once, tries again after a failure, and starts from now', async () => {

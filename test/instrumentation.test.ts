@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { beforeEach, test, vi } from 'vitest'
+import { schedule } from '../demo/company.mjs'
+import { connect } from '../demo/network.mjs'
 import { register } from '../src/instrumentation.ts'
 
 const start = vi.hoisted(() => ({ warmUp: vi.fn(), sendDueMessages: vi.fn(), notifyRound: vi.fn() }))
@@ -55,4 +58,26 @@ test('with a channel too, the messages of the week go out, and one that fails do
     told.mock.calls.map(([text]) => text),
     ['Could not send Slack messages'],
   )
+})
+
+test('with the calls on, the urgent alerts are looked for every minute, also without direct messages', async () => {
+  let read = 0
+  vi.setSystemTime(Date.parse('2026-12-22T23:00:00Z'))
+  mkdirSync('data', { recursive: true })
+  writeFileSync('data/on-call.json', JSON.stringify(schedule('2026-12-21')))
+  connect(Date.now(), (address) => {
+    read += Number(address.includes('conversations.history'))
+    return null
+  })
+  for (const name of ['SLACK_TOKEN', 'TWILIO_ACCOUNT', 'TWILIO_KEY', 'TWILIO_SECRET', 'TWILIO_FROM']) vi.stubEnv(`ON_CALL_${name}`, 'x')
+  vi.stubEnv('ON_CALL_SLACK_DM', 'off')
+  await register()
+  await vi.advanceTimersByTimeAsync(60_000)
+  assert.equal(read, 0)
+  vi.stubEnv('ON_CALL_CALLS', 'on')
+  await register()
+  await vi.waitFor(() => assert.equal(read, 3))
+  await vi.advanceTimersByTimeAsync(60_000)
+  await vi.waitFor(() => assert.equal(read, 6))
+  assert.equal(start.notifyRound.mock.calls.length, 0)
 })

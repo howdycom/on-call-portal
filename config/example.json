@@ -90,7 +90,16 @@
   },
   "onCall": {
     "handoverHour": 9,
-    "firstLead": null
+    "firstLead": null,
+    "calls": {
+      "from": 18,
+      "to": 9,
+      "alerts": [
+        { "alert": "uptime-Acme Shop", "says": "The shop is down" },
+        { "alert": "datadog-8801", "says": "Payments are too slow" },
+        { "alert": "datadog-8802", "says": "Studio cannot export videos" }
+      ]
+    }
   },
   "guide": {
     "meaning": "For one week you are the first to look, in every product. You do not have to fix everything: you make sure each problem has an owner and that people can keep working.",
