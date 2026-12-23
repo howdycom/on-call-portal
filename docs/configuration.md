@@ -43,7 +43,7 @@ Each one of `products` has:
 
 `mergeQueue` is for the products whose pull requests go in one at a time with [howdycom/merge-queue](https://github.com/howdycom/merge-queue). The portal shows which one has the turn, the ones that come next with the reason for each place, and the ones that the queue passes over. If something could go in and nothing did for 3 hours, without a release that pauses the merges, it says that the queue is not moving.
 
-The portal works out the order with the same rules as the action, so give both the same values. With `{}`, all of them are the ones below.
+The portal works out the order with the same rules as the action, so give both the same values. What you leave out has the default of the action.
 
 | Field | What it is |
 | --- | --- |
@@ -51,10 +51,11 @@ The portal works out the order with the same rules as the action, so give both t
 | `processingLabel` | The label that the queue gives to the one that has the turn. `merge-queue: processing` by default |
 | `tier1Labels` | The labels that go first, the most urgent one at the beginning. Only `bug` by default |
 | `tier1TitleRegex` | The titles that go as early as the first of those labels. Those that start with `[HOTFIX]` by default |
-| `tier2TitleRegex` | The titles that go next. Those that start with a ticket, such as `[#12]` or `[SHOP-12]`, by default |
+| `tier2TitleRegex` | The titles that go next. Those that start with `[HCP-` by default. For issues of GitHub, use `^\\[#\\d+` |
 | `deprioritizedTitleRegex` | The titles that go after the ones without a ticket. Those that start with `[TECH]` by default |
 | `deprioritizedAuthors` | Whose pull requests go last. Only `dependabot` by default |
 | `blockLabels` | The labels that hold a pull request. `dont merge` and `do not merge` by default |
+| `evictOnRequiredFail` | `true` if the queue passes over a pull request when a check that it needs failed. `false` by default, and then that one gets its turn too |
 
 ## Releases
 

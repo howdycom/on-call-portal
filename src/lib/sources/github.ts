@@ -48,15 +48,24 @@ async function waitingSince(product: ProductConfig, sha: string | null): Promise
 
 const live = (releases: Release[]) => releases.find((release) => release.result === 'success') ?? null
 
+interface ReleasePull {
+  number: number
+  html_url: string
+  state: string
+  closed_at: string | null
+}
+/** The newest ones. Only one can be open at a time. */
+const RELEASE_PULLS_READ = 5
+
 async function pullRequestReleases(product: ProductConfig, style: ReleaseSettings<'pull-request'>): Promise<ReleaseInfo> {
   const { repo, mergeBranch, productionBranch } = product
   const head = `${repo.split('/')[0]}:${mergeBranch}`
   const [runs, deployPulls] = await Promise.all([
     workflowRuns(repo, style.deployWorkflow, `branch=${productionBranch}&per_page=${RELEASE_HISTORY}`),
-    get<{ number: number; html_url: string }[]>(`/repos/${repo}/pulls?state=open&base=${productionBranch}&head=${head}`),
+    get<ReleasePull[]>(`/repos/${repo}/pulls?state=all&base=${productionBranch}&head=${head}&per_page=${RELEASE_PULLS_READ}`),
   ])
   const releases = runs.map((run) => runToRelease(run, run.head_sha.slice(0, 7)))
-  const pull = deployPulls[0]
+  const pull = deployPulls.find(({ state }) => state === 'open')
   return {
     product: product.id,
     releases,
@@ -64,7 +73,7 @@ async function pullRequestReleases(product: ProductConfig, style: ReleaseSetting
     waiting: await waitingSince(product, live(releases)?.sha ?? null),
     lock: pull
       ? { locked: true, detail: `Merges are paused while release #${pull.number} is open`, url: pull.html_url }
-      : { locked: false, detail: 'Merges are open', url: null },
+      : { locked: false, detail: 'Merges are open', url: null, openSince: latestOf(deployPulls.map(({ closed_at }) => closed_at)) },
   }
 }
 
@@ -158,6 +167,14 @@ async function announcedReleases(product: ProductConfig, style: ReleaseSettings<
   }
 }
 
+interface LockStatus {
+  context: string
+  state: string
+  description: string | null
+  target_url: string | null
+  created_at: string
+}
+
 /**
  * GitHub's own "production" deployment records are not used: one step can write them as successful even when what comes after
  * it is never deployed.
@@ -165,7 +182,7 @@ async function announcedReleases(product: ProductConfig, style: ReleaseSettings<
 async function directReleases(product: ProductConfig, style: ReleaseSettings<'direct'>): Promise<ReleaseInfo> {
   const [runs, status] = await Promise.all([
     workflowRuns(product.repo, style.deployWorkflow, `branch=${product.mergeBranch}&per_page=${RELEASE_HISTORY}`),
-    get<{ statuses: { context: string; state: string; description: string | null; target_url: string | null }[] }>(
+    get<{ statuses: LockStatus[] }>(
       `/repos/${product.repo}/commits/${product.mergeBranch}/status`,
     ),
   ])
@@ -179,7 +196,7 @@ async function directReleases(product: ProductConfig, style: ReleaseSettings<'di
     lock:
       lock?.state === 'pending'
         ? { locked: true, detail: lock.description ?? 'Merges are paused by the deploy lock', url: lock.target_url }
-        : { locked: false, detail: 'Merges are open', url: null },
+        : { locked: false, detail: 'Merges are open', url: null, openSince: lock?.created_at ?? null },
   }
 }
 

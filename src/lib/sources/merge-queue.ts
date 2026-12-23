@@ -59,6 +59,23 @@ interface Candidate extends ReadyPull {
   ableAt: string
 }
 
+const COMES_BACK_MS = 60_000
+
+/**
+ * Since when it is in the queue. To send one to the end, the queue takes its label off and puts it back, so a label that comes
+ * back at once never left, and the wait goes on.
+ */
+function queuedSince(events: QueueNode['timelineItems']['nodes'], readyLabel: string): string | null {
+  let since: string | null = null
+  let removedAt = 0
+  for (const { __typename, createdAt, label } of events) {
+    if (label?.name !== readyLabel) continue
+    if (__typename === 'UnlabeledEvent') removedAt = Date.parse(createdAt)
+    else if (!since || Date.parse(createdAt) - removedAt > COMES_BACK_MS) since = createdAt
+  }
+  return since
+}
+
 function candidateOf(node: QueueNode, rules: QueueSettings, yields: number): Candidate {
   const events = node.timelineItems.nodes
   const labels = node.labels.nodes.map((label) => label.name)
@@ -86,7 +103,7 @@ function candidateOf(node: QueueNode, rules: QueueSettings, yields: number): Can
     turnAt: labels.includes(rules.processingLabel) ? labeled(rules.processingLabel) : null,
     ableAt: latestOf([
       node.createdAt,
-      labeled(rules.readyLabel),
+      queuedSince(events, rules.readyLabel),
       ...released.map((event) => event.createdAt),
       node.reviews.nodes[0]?.submittedAt,
       // The newest commit of one that already had the turn is of the queue, which brought it up to date.
@@ -128,7 +145,7 @@ export async function loadMergeQueue(id: ProductId, rules: QueueSettings): Promi
       rules,
     ),
     AT_ONCE,
-    async (pull) => (pull.unsettled && !skipReason(pull, rules) ? withFailures(repo, pull) : pull),
+    async (pull) => (rules.evictOnRequiredFail && pull.unsettled && !skipReason(pull, rules) ? withFailures(repo, pull) : pull),
   )
   const next = rest.filter((pull) => !skipReason(pull, rules))
 

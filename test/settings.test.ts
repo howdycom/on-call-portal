@@ -91,8 +91,22 @@ test('a merge queue needs patterns that work, and steps for when it does not mov
     for (const product of copy.products) Object.assign(product, { mergeQueue: null })
   })
   assert.deepEqual(parseSettings(noQueues, 'example').products.map(({ mergeQueue }) => mergeQueue), [null, null, null])
-  const { tier1Labels, tier2TitleRegex } = parseSettings(example, 'example').products[2]?.mergeQueue ?? {}
-  assert.deepEqual([tier1Labels, tier2TitleRegex], [['bug'], '^\\[(#\\d+|[A-Z]+-\\d+)'])
+})
+
+test('a merge queue with nothing written has the defaults of the action', () => {
+  const bare = changed((copy) => void Object.assign(copy.products[0] as object, { mergeQueue: {} }))
+  // The ones of actions/merge-queue/action.yml in howdycom/merge-queue.
+  assert.deepEqual(parseSettings(bare, 'example').products[0]?.mergeQueue, {
+    readyLabel: 'ready to merge',
+    processingLabel: 'merge-queue: processing',
+    tier1Labels: ['bug'],
+    tier1TitleRegex: '^\\[HOTFIX\\]',
+    tier2TitleRegex: '^\\[HCP-',
+    deprioritizedTitleRegex: '^\\[TECH\\]',
+    deprioritizedAuthors: ['dependabot'],
+    blockLabels: ['dont merge', 'do not merge'],
+    evictOnRequiredFail: false,
+  })
 })
 
 test('the calls after hours need hours that make sense, and alerts that exist once', () => {

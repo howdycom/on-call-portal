@@ -343,7 +343,7 @@ export function company(now) {
     }
     const [, from, to] = rest.match(/^compare\/(.+?)\.\.\.(.+)$/) ?? []
     if (from) return compare(repo, from, to)
-    if (rest === 'pulls') return [{ number: release.number, html_url: release.url }]
+    if (rest === 'pulls') return [{ number: release.number, html_url: release.url, state: 'open', closed_at: null }]
     if (rest === 'releases') return studioReleases.slice(0, Number(query.get('per_page')))
     if (rest === 'actions/artifacts') return { artifacts: [] }
     if (rest === 'actions/artifacts/1/zip') {

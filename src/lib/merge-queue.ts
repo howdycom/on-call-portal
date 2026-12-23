@@ -75,7 +75,7 @@ export function skipReason(pull: ReadyPull, rules: QueueSettings): string | null
   if (pull.reviewDecision === 'CHANGES_REQUESTED') return 'Changes requested'
   if (pull.reviewDecision === 'REVIEW_REQUIRED') return 'Needs an approval'
   if (pull.conflict) return 'Merge conflict'
-  return pull.failed.length > 0 ? `Failed: ${pull.failed.join(', ')}` : null
+  return rules.evictOnRequiredFail && pull.failed.length > 0 ? `Failed: ${pull.failed.join(', ')}` : null
 }
 
 /** The queue keeps them in one line, such as "11845:2,11750:1". */

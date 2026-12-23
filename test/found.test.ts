@@ -5,11 +5,11 @@ import { ALERT_BEFORE_MS, compare, deliveries, foundText, LASTING_MS, SAME_MS, S
 import { pageAddress } from '../src/lib/hosted.ts'
 import { plainLink, slackLink } from '../src/lib/on-call/notices.ts'
 import type { FoundProblem, OnCallState } from '../src/lib/on-call/types.ts'
-import type { Finding, ProductId } from '../src/lib/types.ts'
+import type { Finding, FindingKind } from '../src/lib/types.ts'
 
 const NOW = Date.parse('2026-12-22T14:00:00Z')
 const MINUTE = 60_000
-const nothing = new Set<ProductId>()
+const nothing = () => false
 
 const finding = (over: Partial<Finding> = {}): Finding => ({
   id: 'task-finder-cv-worker',
@@ -49,14 +49,14 @@ const alertAt = (at: number, over: Partial<SlackAlert> = {}): AlertGroup => {
 
 /** Runs one round after another, each at its minute and with a new check, and says in which minutes something was told. */
 function rounds(
-  steps: [minute: number, open: Finding[], unread?: ProductId[]][],
+  steps: [minute: number, open: Finding[], unread?: FindingKind[]][],
   alerts: AlertGroup[] = [],
   checked = (minute: number) => minute,
 ) {
   let found: Record<string, FoundProblem> = {}
   const told: number[] = []
   for (const [minute, open, unread = []] of steps) {
-    const result = compare(found, open, () => NOW + checked(minute) * MINUTE, new Set(unread), alerts, NOW + minute * MINUTE)
+    const result = compare(found, open, () => NOW + checked(minute) * MINUTE, ({ kind }) => unread.includes(kind as FindingKind), alerts, NOW + minute * MINUTE)
     found = result.found
     if (result.news.length > 0) told.push(minute)
   }
@@ -152,8 +152,8 @@ test('one that recovered is over', () => {
   )
 })
 
-test('what could not be read is not taken as fixed', () => {
-  const missing = (unread: ProductId[]): [number, Finding[], ProductId[]?][] => [
+test('a problem is not taken as fixed while what it comes from could not be read, and nothing else keeps it', () => {
+  const missing = (unread: FindingKind[]): [number, Finding[], FindingKind[]?][] => [
     [0, [finding()]],
     [2, [finding()]],
     [3, [], unread],
@@ -161,8 +161,8 @@ test('what could not be read is not taken as fixed', () => {
     [121, [finding()]],
     [123, [finding()]],
   ]
-  assert.deepEqual(rounds(missing(['finder'])).told, [2])
-  assert.deepEqual(rounds(missing(['shop'])).told, [2, 123])
+  assert.deepEqual(rounds(missing(['task'])).told, [2])
+  assert.deepEqual(rounds(missing(['queue', 'release'])).told, [2, 123])
 })
 
 test('what already has its alert in Slack is not told twice, but an old alert or one of another part does not count', () => {

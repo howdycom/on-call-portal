@@ -63,7 +63,7 @@ const pattern = text.refine(isPattern, 'Write a regular expression, such as ^\\[
 
 /**
  * The merge queue of howdycom/merge-queue, which takes one pull request at a time. These are the inputs of that action that
- * decide the order, so change both together.
+ * decide the order, with its same defaults, so change both together.
  */
 const mergeQueue = z.strictObject({
   readyLabel: text.default('ready to merge'),
@@ -71,10 +71,12 @@ const mergeQueue = z.strictObject({
   /** The labels that go first, the most urgent one at the beginning. */
   tier1Labels: z.array(text).default(['bug']),
   tier1TitleRegex: pattern.default('^\\[HOTFIX\\]'),
-  tier2TitleRegex: pattern.default('^\\[(#\\d+|[A-Z]+-\\d+)'),
+  tier2TitleRegex: pattern.default('^\\[HCP-'),
   deprioritizedTitleRegex: pattern.default('^\\[TECH\\]'),
   deprioritizedAuthors: z.array(text).default(['dependabot']),
   blockLabels: z.array(text).default(['dont merge', 'do not merge']),
+  /** Whether the queue passes over a pull request when a check that it needs failed. Otherwise that one gets its turn too. */
+  evictOnRequiredFail: z.boolean().default(false),
 })
 
 const product = z.strictObject({

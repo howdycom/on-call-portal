@@ -1,4 +1,4 @@
-import type { ProductId } from '../types.ts'
+import type { FindingKind, ProductId } from '../types.ts'
 
 export type Role = 'onCall' | 'releases'
 export type Slot = Role | 'backup'
@@ -39,6 +39,8 @@ export interface Change {
 /** A problem that the portal found by itself, kept so that it is told once. */
 export interface FoundProblem {
   product: ProductId
+  /** What kind of problem it is. Older versions did not keep it. */
+  kind?: FindingKind
   /** When the portal saw it for the first time. */
   since: number
   /** When the check that saw it first was made. The portal reuses a check for a while, so one can be seen twice. */

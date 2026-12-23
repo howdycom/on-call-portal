@@ -19,10 +19,10 @@ beforeEach(async () => {
 })
 afterEach(() => void vi.useRealTimers())
 
-async function read(world: Parameters<typeof githubQueue>[0]) {
+async function read(world: Parameters<typeof githubQueue>[0], rules = RULES) {
   const github = githubQueue(world)
   connect(NOW, github.answer)
-  const queue = await loadMergeQueue('shop', RULES)
+  const queue = await loadMergeQueue('shop', rules)
   return { queue, asked: github.asked }
 }
 
@@ -98,6 +98,30 @@ test('only a check that is needed stops a pull request, also while another one i
   )
   assert.deepEqual(queue.next.map(({ number }) => number), [4, 5])
   assert.deepEqual(asked.flatMap(({ number }) => number ?? []).sort(), [1, 2, 3, 4])
+})
+
+test('a queue that also takes the ones with failed checks shows them in their place, and does not ask about them', async () => {
+  const pages = [[queueNode(1), queueNode(2, { labels: ['urgent'], commit: { at: ago(7), state: 'FAILURE' } })]]
+  const checks = { 2: [checkRun('Tests', 'FAILURE')] }
+  const { queue, asked } = await read({ pages, checks }, { ...RULES, evictOnRequiredFail: false })
+  assert.deepEqual([queue.next.map(({ number }) => number), queue.skipped, asked.length], [[2, 1], [], 1])
+  const strict = await read({ pages, checks })
+  assert.deepEqual([strict.queue.next.map(({ number }) => number), strict.queue.skipped.map(({ number }) => number)], [[1], [2]])
+})
+
+test('a pull request that the queue sends to the end keeps waiting since it was marked as ready', async () => {
+  const READY = RULES.readyLabel
+  /** The queue takes the label off, and puts it back some seconds later. */
+  const again = (hours: number, seconds = 1) => [labeled(READY, hours, 'UnlabeledEvent'), labeled(READY, hours - seconds / 3600)]
+  const since = async (events: object[], over: object = {}) =>
+    (await read({ pages: [[queueNode(1, { events, ...over })]], state: '{"MERGE_QUEUE_YIELD_COUNTS":"1:2"}' })).queue.waitingSince
+  assert.equal(await since([...again(3.4), ...again(1.8)]), ago(5))
+  assert.equal(await since([...again(3.4), ...again(1.8)], { labels: [TURN] }), ago(5))
+  assert.equal(await since(again(3, 60)), ago(5))
+  // Somebody took it out of the queue for a while.
+  assert.equal(await since([...again(3, 61), ...again(1)]), ago(3 - 61 / 3600))
+  // GitHub only tells the last events, so the first time that it was marked can be missing.
+  assert.equal(await since([], { timelineItems: { nodes: [...again(3), ...again(1)] } }), ago(3 - 1 / 3600))
 })
 
 test('a pull request waits since the last thing that stopped it', async () => {

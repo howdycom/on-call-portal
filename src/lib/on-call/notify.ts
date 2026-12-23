@@ -2,7 +2,8 @@ import { PRODUCTS } from '../config.ts'
 import { pageAddress } from '../hosted.ts'
 import { loadOverview } from '../overview.ts'
 import { postMessage, readChannel } from '../sources/slack.ts'
-import type { Finding } from '../types.ts'
+import { unreadReason } from '../status.ts'
+import type { Finding, FindingKind, ProductId, Snapshot } from '../types.ts'
 import { compare, deliveries, foundText } from './found.ts'
 import { CONVERSATION_MS, noticesOf, noticeText, recipient, slackLink, WATCHED_CHANNELS } from './notices.ts'
 import { changeOnCall, readOnCall } from './store.ts'
@@ -60,6 +61,24 @@ export async function notifyOnCall(token: string, now: number): Promise<void> {
   if (failed) throw failed.reason
 }
 
+type Result = Awaited<ReturnType<typeof loadOverview>>['results'][number]
+
+/** What the portal reads to find each kind of problem. The first one is the part that has the problem. */
+function sourcesOf({ health, releases, stage, queue }: Result, kind: FindingKind): Snapshot<unknown>[] {
+  const sources: Record<FindingKind, Snapshot<unknown>[]> = {
+    site: [health.endpoints],
+    service: [health.services],
+    errors: [health.services],
+    task: [health.tasks],
+    database: [health.databases],
+    release: [releases],
+    stage: [stage],
+    // Without the release, nobody knows if the queue stopped on purpose.
+    queue: queue ? [queue, releases, stage] : [],
+  }
+  return sources[kind]
+}
+
 /**
  * Tells whoever leads each problem about the ones the portal finds by itself, because not everything has an alert in Slack.
  * One counts as told only after its message went out, so a failure is tried again.
@@ -68,23 +87,15 @@ export async function notifyFindings(token: string, now: number): Promise<void> 
   const state = await readOnCall()
   if (!state.confirmed) return
   const { open, results, slack } = await loadOverview(PRODUCTS)
-  const unread = new Set(results.filter(({ gaps }) => gaps.length > 0).map(({ product }) => product.id))
-  /** When the part of production that this problem comes from was last read. */
-  const checkedAt = ({ product, kind }: Finding) => {
-    const { health, releases, stage, queue } = results.find((result) => result.product.id === product) as (typeof results)[number]
-    const source = {
-      site: health.endpoints,
-      service: health.services,
-      errors: health.services,
-      task: health.tasks,
-      database: health.databases,
-      release: releases,
-      stage,
-      // Only a product with a queue has this kind of problem.
-      queue: queue as NonNullable<typeof queue>,
-    }
-    return source[kind].at
+  const resultOf = (id: ProductId) => results.find(({ product }) => product.id === id)
+  /** Whether what this problem comes from could not be read now, so nobody knows if it is over. */
+  const unread = ({ product, kind }: FoundProblem) => {
+    const result = resultOf(product)
+    if (!result) return false
+    return kind ? sourcesOf(result, kind).some(unreadReason) : result.gaps.length > 0
   }
+  /** When the part of production that this problem comes from was last read. */
+  const checkedAt = ({ product, kind }: Finding) => (sourcesOf(resultOf(product) as Result, kind)[0] as Snapshot<unknown>).at
   const { found, news } = compare(state.found, open, checkedAt, unread, slack.state === 'ok' ? slack.data : [], now)
   const { all, nobody } = deliveries(state, news, now)
   const failures: unknown[] = nobody.length > 0 ? [new Error(NO_RECIPIENT)] : []

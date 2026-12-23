@@ -1,5 +1,5 @@
 import { productOf } from '../config.ts'
-import type { Finding, ProductId } from '../types.ts'
+import type { Finding } from '../types.ts'
 import { alertAbout, type AlertGroup } from './alerts.ts'
 import { caseFor, leadOf } from './guide.ts'
 import { escaped, recipient, type SlackLink } from './notices.ts'
@@ -17,21 +17,21 @@ export const ALERT_BEFORE_MS = 30 * MINUTE
 const LISTED = 10
 
 /**
- * What is new among the problems that the portal finds by itself, and what it has to remember of them. A product with a part
- * that could not be read keeps its problems, because not seeing one does not mean that it is over.
+ * What is new among the problems that the portal finds by itself, and what it has to remember of them. A problem stays while
+ * what it comes from could not be read, because not seeing it does not mean that it is over.
  */
 export function compare(
   before: Record<string, FoundProblem>,
   open: Finding[],
   checkedAt: (finding: Finding) => number,
-  unread: ReadonlySet<ProductId>,
+  unread: (known: FoundProblem) => boolean,
   alerts: AlertGroup[],
   now: number,
 ): { found: Record<string, FoundProblem>; news: Finding[] } {
   const found = { ...before }
   const news: Finding[] = []
   for (const finding of open) {
-    const { id, product, severity } = finding
+    const { id, kind, product, severity } = finding
     if (severity === 'recovered') continue
     const known = before[id]
     const since = known?.since ?? now
@@ -44,11 +44,11 @@ export function compare(
       const recent = alerts.filter(({ latest }) => latest.at >= since - ALERT_BEFORE_MS)
       if (!alertAbout(finding, recent)) news.push(finding)
     }
-    found[id] = { product, since, checkedAt: firstCheck, told, gone: null }
+    found[id] = { product, kind, since, checkedAt: firstCheck, told, gone: null }
   }
   const still = new Set(open.filter(({ severity }) => severity !== 'recovered').map(({ id }) => id))
   for (const [id, known] of Object.entries(before)) {
-    if (still.has(id) || unread.has(known.product)) continue
+    if (still.has(id) || unread(known)) continue
     const gone = known.gone ?? now
     if (known.told === null || now - gone >= SAME_MS) delete found[id]
     else found[id] = { ...known, gone }

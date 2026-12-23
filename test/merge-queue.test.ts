@@ -60,6 +60,7 @@ test('a pull request that cannot go in says what stops it first', () => {
   assert.equal(stopped({ reviewDecision: 'REVIEW_REQUIRED', conflict: true }), 'Needs an approval')
   assert.equal(stopped({ conflict: true, failed: ['Tests'] }), 'Merge conflict')
   assert.equal(stopped({ failed: ['Tests', 'Lint'] }), 'Failed: Tests, Lint')
+  assert.equal(skipReason(readyPull(1, { failed: ['Tests'] }), { ...RULES, evictOnRequiredFail: false }), null)
 })
 
 test('the notes of the queue say who gave up its turn, and may be missing or broken', () => {

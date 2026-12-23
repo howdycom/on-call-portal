@@ -79,9 +79,7 @@ test/github-client.test.ts	mock helper answerWeb	92f63efb8e3280f7e8f4
 test/github-client.test.ts	mockImplementation vi . spyOn ( console , 'warn' )	6e0dc0380b0d550fe7a8
 test/github-client.test.ts	spyOn console.'warn'	00b272994cf1c182311b
 test/github.test.ts	mock '../src/lib/tokens.ts'	4b6e2e98ca9ac5601efa
-test/github.test.ts	mock helper answerRoutes	1df0e73a89a222843508
 test/github.test.ts	mock helper answerRoutes	252fdc35f459df88a66a
-test/github.test.ts	mock helper answerRoutes	6866f36b98acf7fb7719
 test/github.test.ts	mock helper answerRoutes	75b44635c31330ca533e
 test/github.test.ts	mock helper answerRoutes	9b2c5616cc2756ac50c7
 test/github.test.ts	mock helper answerRoutes	adccff1ee831906784e8

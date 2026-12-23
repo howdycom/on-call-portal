@@ -16,7 +16,12 @@
         "openingWorkflow": "open-release.yml",
         "backportBranch": "automation/backmerge-main-to-develop"
       },
-      "mergeQueue": { "tier1Labels": ["urgent", "bug", "checkout"], "blockLabels": ["do not merge"] },
+      "mergeQueue": {
+        "tier1Labels": ["urgent", "bug", "checkout"],
+        "tier2TitleRegex": "^\\[(#\\d+|SHOP-)",
+        "blockLabels": ["do not merge"],
+        "evictOnRequiredFail": true
+      },
       "databases": { "project": "acme-shop", "instances": ["shop-mysql", "shop-mysql-replica"] },
       "endpoints": [
         { "name": "Store", "url": "https://shop.example.com/api/health" },
@@ -56,7 +61,7 @@
       "repo": "acme/finder",
       "mergeBranch": "staging",
       "release": { "style": "direct", "deployWorkflow": "deploy-on-merge.yml", "lockStatus": "deploy-lock" },
-      "mergeQueue": {},
+      "mergeQueue": { "tier2TitleRegex": "^\\[(#\\d+|FND-)" },
       "googleCloud": { "project": "acme-finder", "productionSuffix": "-production" },
       "databases": { "project": "acme-finder", "instances": ["finder-postgres-production"] },
       "endpoints": [

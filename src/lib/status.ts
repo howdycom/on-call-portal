@@ -268,6 +268,10 @@ export function queueFinding(queue: MergeQueue, releases: ReleaseInfo, stage: Re
 export const sortFindings = (findings: Finding[]) =>
   [...findings].sort((a, b) => RANK[a.severity] - RANK[b.severity] || Date.parse(b.since ?? '') - Date.parse(a.since ?? '') || 0)
 
+/** Why the last try to read something failed, also when an older copy is still shown. */
+export const unreadReason = (snapshot: Snapshot<unknown>): string | null | undefined =>
+  snapshot.state === 'error' ? snapshot.error : snapshot.refreshError
+
 const dataOf = <T>(snapshot: Snapshot<T>): T | null => (snapshot.state === 'ok' ? snapshot.data : null)
 
 export function assess(
@@ -302,7 +306,7 @@ export function assess(
   ]
   const gapsOf = (list: [string, Snapshot<unknown>][]): Gap[] =>
     list.flatMap(([source, snapshot]) => {
-      const detail = snapshot.state === 'error' ? snapshot.error : snapshot.refreshError
+      const detail = unreadReason(snapshot)
       return detail ? [{ product, source, detail }] : []
     })
   const unread = gapsOf(sources)

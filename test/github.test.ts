@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test, vi } from 'vitest'
+import { connect } from '../demo/network.mjs'
 import { writeDisk } from '../src/lib/cache.ts'
 import { loadMergedPulls, loadOpenPulls, loadReleases } from '../src/lib/sources/github.ts'
 import { ago, NOW, run } from './support/fixtures.ts'
@@ -18,18 +19,28 @@ const commit = (sha: string, hours: number, over: object = {}) => ({
 })
 const comparison = (commits: object[], ahead_by = commits.length) => ({ html_url: 'https://github.test/compare', ahead_by, commits })
 
+/** GitHub, for the addresses that a test cares about. */
+const github = (answers: Record<string, () => unknown>) =>
+  connect(NOW, (address: string) => {
+    const found = Object.entries(answers).find(([part]) => decodeURIComponent(address).includes(part))
+    return found ? Response.json(found[1]()) : null
+  })
+const releasePull = (number: number, closed_at: string | null = null) => ({
+  number,
+  html_url: `https://github.test/pull/${number}`,
+  state: closed_at ? 'closed' : 'open',
+  closed_at,
+})
+
 test('Shop: each deploy of main is a release, and an open release pauses the merges', async () => {
   const live = run({ head_sha: 'aaaaaaa9999', created_at: ago(5) })
   const failed = run({ head_sha: 'bbbbbbb9999', conclusion: 'failure', created_at: ago(1) })
-  let pulls: object[] = [{ number: 12, html_url: 'https://github.test/pull/12' }]
-  answerRoutes({
-    'deploy.yml': { workflow_runs: [failed, live] },
-    'pulls?state=open': () => pulls,
-    'compare/aaaaaaa9999...develop': comparison([
-      commit('one', 4),
-      commit('two', 3, { author: null }),
-      commit('merge', 2, { parents: [1, 2] }),
-    ]),
+  let pulls = [releasePull(12), releasePull(11, ago(30))]
+  const changes = [commit('one', 4), commit('two', 3, { author: null }), commit('merge', 2, { parents: [1, 2] })]
+  github({
+    'deploy.yml': () => ({ workflow_runs: [failed, live] }),
+    'pulls?state=all&base=main&head=acme:develop': () => pulls,
+    'compare/aaaaaaa9999...develop': () => comparison(changes),
   })
   const info = await loadReleases('shop')
   assert.deepEqual(
@@ -52,8 +63,12 @@ test('Shop: each deploy of main is a release, and an open release pauses the mer
     detail: 'Merges are paused while release #12 is open',
     url: 'https://github.test/pull/12',
   })
+  // One that is closed, also without a merge, says since when the merges are open.
+  const open = { locked: false, detail: 'Merges are open', url: null }
+  pulls = [releasePull(12, ago(2)), releasePull(11, ago(30))]
+  assert.deepEqual((await loadReleases('shop')).lock, { ...open, openSince: ago(2) })
   pulls = []
-  assert.equal((await loadReleases('shop')).lock.locked, false)
+  assert.deepEqual((await loadReleases('shop')).lock, { ...open, openSince: null })
 })
 
 test('Studio: each published version is a release, matched with the deploy that took it out', async () => {
@@ -114,7 +129,7 @@ test('Finder: the deploy lock pauses the merges, and a long list of changes is o
   const locks = [
     { context: 'deploy-lock', state: 'pending', description: 'Fixing the deploy', target_url: 'https://github.test/lock' },
     { context: 'deploy-lock', state: 'pending', description: null, target_url: null },
-    { context: 'deploy-lock', state: 'success', description: 'Open', target_url: null },
+    { context: 'deploy-lock', state: 'success', description: 'Open', target_url: null, created_at: ago(3) },
   ]
   let lock = locks[0]
   const changes = Array.from({ length: 40 }, (_, index) => commit(`c${index}`, 50 - index))
@@ -129,7 +144,7 @@ test('Finder: the deploy lock pauses the merges, and a long list of changes is o
   lock = locks[1]
   assert.equal((await loadReleases('finder')).lock.detail, 'Merges are paused by the deploy lock')
   lock = locks[2]
-  assert.equal((await loadReleases('finder')).lock.locked, false)
+  assert.deepEqual((await loadReleases('finder')).lock, { locked: false, detail: 'Merges are open', url: null, openSince: ago(3) })
 })
 
 const node = (number: number, over: object = {}) => ({
@@ -215,11 +230,14 @@ test('without a release that worked, there is nothing to compare with', async ()
   // The portal remembers the last list of each workflow, so this one starts without a memory.
   vi.resetModules()
   const { loadReleases } = await import('../src/lib/sources/github.ts')
-  answerRoutes({
-    'deploy.yml': { workflow_runs: [run({ conclusion: 'failure' })] },
-    'deploy-on-merge.yml': { workflow_runs: [] },
-    'pulls?state=open': [],
-    '/status': { statuses: [] },
+  github({
+    'deploy.yml': () => ({ workflow_runs: [run({ conclusion: 'failure' })] }),
+    'deploy-on-merge.yml': () => ({ workflow_runs: [] }),
+    'pulls?state=all': () => [],
+    '/status': () => ({ statuses: [] }),
   })
-  for (const id of ['shop', 'finder'] as const) assert.equal((await loadReleases(id)).waiting.total, 0)
+  for (const id of ['shop', 'finder'] as const) {
+    const { waiting, lock } = await loadReleases(id)
+    assert.deepEqual([waiting.total, lock.openSince], [0, null])
+  }
 })
