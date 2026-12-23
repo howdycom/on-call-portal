@@ -479,30 +479,52 @@ export function company(now) {
     ...over,
   })
   const reacted = (name, who) => ({ reactions: [{ name, count: 1, users: [SLACK[who]] }] })
+  const said = (who, minutes, text) => ({ ts: `${Math.floor((now - minutes * MINUTE) / 1000)}.000300`, type: 'message', user: SLACK[who], text })
+  const withThread = (message, ...replies) => ({ ...message, reply_count: replies.length, replies })
   const messages = {
     C0000000001: [],
     C0000000002: [
       alert(24, '<https://acme.sentry.io/issues/5501|TypeError>\n```The cart could not be saved because the address is empty```'),
-      alert(
-        190,
-        '<https://app.datadoghq.com/monitors/8801|Triggered: [Shop] Payments take longer than 5 seconds>',
-        { ...reacted('eyes', 'ada'), reply_count: 3 },
+      withThread(
+        alert(190, '<https://app.datadoghq.com/monitors/8801|Triggered: [Shop] Payments take longer than 5 seconds>', reacted('eyes', 'ada')),
+        said('ada', 184, 'Payments go through, but they are slow. The bank says that it is them, and that it takes them a few hours.'),
+        said('grace', 170, `<@${SLACK.ada}> should we tell support?`),
+        said('ada', 168, 'Yes, I told them. With <https://github.com/acme/shop/pull/1712|#1712> a slow payment tries again by itself.'),
       ),
-      alert(26 * 60, '<https://acme.sentry.io/issues/5498|RangeError>\n```The invoice has no lines```', {
-        ...reacted('white_check_mark', 'grace'),
-        reply_count: 5,
-      }),
+      withThread(
+        alert(
+          26 * 60,
+          '<https://acme.sentry.io/issues/5498|RangeError>\n```The invoice has no lines```',
+          reacted('white_check_mark', 'grace'),
+        ),
+        said('grace', 25 * 60, 'Only one invoice, made by hand without lines. I corrected it.'),
+      ),
     ],
     C0000000003: [
-      alert(205, '<https://app.datadoghq.com/monitors/8802|Triggered: [Studio] studio-export-license keeps failing>', {
-        ...reacted('eyes', 'ada'),
-        reply_count: 2,
-      }),
+      withThread(
+        alert(
+          205,
+          '<https://app.datadoghq.com/monitors/8802|Triggered: [Studio] studio-export-license keeps failing>',
+          reacted('eyes', 'ada'),
+        ),
+        said('ada', 200, 'The license of the export expired this morning. New exports wait, and nothing is lost.'),
+        said('linus', 190, 'I asked the provider for a new one.'),
+      ),
     ],
     C0000000004: [],
   }
 
-  return { github, google, messages }
+  /** The messages of a channel, or one of them with its replies, as Slack gives each. */
+  const slack = (method, query) => {
+    const channel = messages[query.get('channel')] ?? []
+    if (method !== 'conversations.replies') return { ok: true, messages: channel.map(({ replies: _replies, ...message }) => message) }
+    const found = channel.find(({ ts }) => ts === query.get('ts'))
+    if (!found) return { ok: false, error: 'thread_not_found' }
+    const { replies = [], ...message } = found
+    return { ok: true, messages: [message, ...replies] }
+  }
+
+  return { github, google, slack }
 }
 
 /** The team of the demo, with the turns of the coming weeks already confirmed. */

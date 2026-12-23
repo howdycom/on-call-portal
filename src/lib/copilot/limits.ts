@@ -13,6 +13,8 @@ export interface Question {
   /** The page where the person is, with its filters. */
   page: string
   question: string
+  /** The id of the alert that it is about, when it comes from one. */
+  alert?: string
   earlier: Turn[]
 }
 

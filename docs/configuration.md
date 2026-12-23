@@ -116,7 +116,7 @@ After an approval, `deployWorkflow` runs with the title `Production release <id 
 
 | Field | What it is |
 | --- | --- |
-| `alertChannels` | Where bots write alerts: the `id` of the channel, its `name` and its `product`. The portal shows them |
+| `alertChannels` | Where bots write alerts: the `id` of the channel, its `name` and its `product`. The portal shows them, and its copilot can read their threads |
 | `watchedChannels` | Where people write, such as support. Who is on call hears about each new message, and its text is never kept or shown |
 | `announceChannel` | The name of the channel of the Monday announcement, for the example in Schedule |
 

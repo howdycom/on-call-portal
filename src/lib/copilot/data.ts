@@ -4,12 +4,14 @@ import { describeSchedule, formatDayClock, formatDuration, formatPercent } from 
 import { alertAbout, careOf, openAlerts, type AlertGroup, type Care } from '../on-call/alerts.ts'
 import { caseFor, GUIDE, leadOf, ROLE } from '../on-call/guide.ts'
 import { current, HANDOVER_LABEL, nameOf, shiftDay, SLOTS, weeksFrom } from '../on-call/schedule.ts'
+import { readThread } from '../on-call/thread.ts'
 import type { OnCallState, Slot } from '../on-call/types.ts'
 import { loadOverview } from '../overview.ts'
 import { partOf } from '../parts.ts'
 import { approvalToMerge, mergeToProduction, readyToMerge } from '../pull-math.ts'
 import { dayKey, recentDays } from '../sources/github.ts'
 import { getMergeQueue } from '../sources/merge-queue.ts'
+import { loadThread } from '../sources/slack.ts'
 import { inPlainWords, verdict } from '../status.ts'
 import type { Distribution, Finding, MergedPull, MergeQueue, OpenPull, Release, ReleaseInfo, ReleaseStage, Snapshot } from '../types.ts'
 
@@ -39,7 +41,36 @@ const CARE: Record<Care['state'], string> = {
 function alertOf(group: AlertGroup, state: OnCallState, slot: Slot, now: number) {
   const { product, source, title, at: time, url, replies } = group.latest
   const { state: care, who } = careOf(group, state, slot, now)
-  return { product: productOf(product).name, source, title, at: at(time), times: group.times, replies, care: CARE[care], who, url }
+  return {
+    product: productOf(product).name,
+    source,
+    title,
+    at: at(time),
+    messagesInSlackThisWeek: group.times,
+    replies,
+    care: CARE[care],
+    who,
+    url,
+  }
+}
+
+/** The alert that a question is about, with its thread. Only one that the portal shows, so nobody can ask for any other message. */
+async function alertIn(id: string | undefined, slack: Snapshot<AlertGroup[]>, state: OnCallState, now: number) {
+  if (!id) return 'The question does not come from an alert'
+  if (slack.state === 'error') return { noData: slack.error }
+  for (const group of slack.data) {
+    const alert = [group.latest, ...group.earlier].find((item) => item.id === id)
+    if (!alert) continue
+    const about = alertOf(group, state, 'onCall', now)
+    try {
+      const nameOfSlack = (slackId: string) => state.people.find((person) => person.slackId === slackId)?.name ?? null
+      return { ...about, thread: { of: at(alert.at), ...readThread(await loadThread(alert), nameOfSlack) } }
+    } catch (error) {
+      console.error('The thread of an alert could not be read', error)
+      return { ...about, thread: { noData: (error as Error).message } }
+    }
+  }
+  return { noData: 'The portal no longer has this alert. It only keeps the ones of the last week.' }
 }
 
 function findingOf(finding: Finding, state: OnCallState, groups: AlertGroup[], now: number) {
@@ -165,16 +196,19 @@ export interface PortalData {
   now: string
   /** The pull requests that the person names. */
   pulls: string
+  /** The alert that the question comes from, with what the team wrote in its thread. */
+  alert: string
   addresses: Set<string>
 }
 
 /** Everything that the pages show, as text, for who has to answer about it. No emails, because no page shows them. */
-export async function portalData(state: OnCallState, questions: string[]): Promise<PortalData> {
+export async function portalData(state: OnCallState, questions: string[], alertId?: string): Promise<PortalData> {
   const [{ now, slack, results, open, recovered, gaps }, pulls, named] = await Promise.all([
     loadOverview(PRODUCTS),
     Promise.all(PRODUCTS.map(({ id }) => Promise.all([getOpenPulls(id), getMergedPulls(id), getMergeQueue(id)]))),
     pullsIn(questions),
   ])
+  const asked = await alertIn(alertId, slack, state, now)
   const groups = slack.state === 'ok' ? slack.data : []
   const slotNow = (slot: Slot) => {
     const { personId, until, nextId } = current(state, slot, now)
@@ -260,6 +294,6 @@ export async function portalData(state: OnCallState, questions: string[]): Promi
       }
     }),
   }
-  const texts = { guide: JSON.stringify(GUIDE), now: JSON.stringify(everything), pulls: JSON.stringify(named) }
+  const texts = { guide: JSON.stringify(GUIDE), now: JSON.stringify(everything), pulls: JSON.stringify(named), alert: JSON.stringify(asked) }
   return { ...texts, addresses: new Set(Object.values(texts).flatMap(addressesIn)) }
 }

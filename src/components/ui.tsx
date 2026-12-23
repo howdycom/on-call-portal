@@ -3,7 +3,7 @@ import { TIME_ZONE_LABEL } from '../lib/config.ts'
 import type { Scope } from '../lib/data.ts'
 import { formatAgo, formatDayClock } from '../lib/format.ts'
 import type { Freshness } from '../lib/scope.ts'
-import type { Gap, ProductState, ReleaseResult, Severity } from '../lib/types.ts'
+import type { Gap, ProductId, ProductState, ReleaseResult, Severity } from '../lib/types.ts'
 import { StatusIcon, type Tone } from './icon.tsx'
 import { RefreshForm } from './live.tsx'
 
@@ -12,12 +12,16 @@ export { StatusIcon, type Tone }
 export const SEVERITY_TONE: Record<Severity, Tone> = { critical: 'danger', warning: 'warn', recovered: 'ok' }
 export const SEVERITY_LABEL: Record<Severity, string> = { critical: 'Problem', warning: 'Needs a look', recovered: 'Recovered' }
 
-const STATES: Record<ProductState, { tone: Tone; label: string }> = {
-  problem: { tone: 'danger', label: 'Problem' },
-  check: { tone: 'warn', label: 'Needs a look' },
+/** Where in the page each state is explained: the first problem of the product, or what was not checked of it. */
+type Anchor = 'problem' | 'gap'
+export const anchorOf = (anchor: Anchor, product: ProductId) => `${anchor}-${product}`
+
+const STATES: Record<ProductState, { tone: Tone; label: string; anchor?: Anchor }> = {
+  problem: { tone: 'danger', label: 'Problem', anchor: 'problem' },
+  check: { tone: 'warn', label: 'Needs a look', anchor: 'problem' },
   clear: { tone: 'ok', label: 'No problems found' },
-  partial: { tone: 'neutral', label: 'Partly checked' },
-  unknown: { tone: 'neutral', label: 'Partly checked' },
+  partial: { tone: 'neutral', label: 'Partly checked', anchor: 'gap' },
+  unknown: { tone: 'neutral', label: 'Partly checked', anchor: 'gap' },
 }
 
 export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
@@ -29,9 +33,22 @@ export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
   )
 }
 
-export const StateBadge = ({ state, children }: { state: ProductState; children?: ReactNode }) => (
-  <Badge tone={STATES[state].tone}>{children ?? STATES[state].label}</Badge>
-)
+/** The state of a product. When there is something to see about it, it goes there. */
+export function StateBadge({ state, product, name }: { state: ProductState; product: ProductId; name: string }) {
+  const { tone, label, anchor } = STATES[state]
+  if (!anchor) return <Badge tone={tone}>{label}</Badge>
+  return (
+    <a href={`#${anchorOf(anchor, product)}`} className="badge-link">
+      <Badge tone={tone}>
+        {label}
+        <span className="sr-only"> in {name}: go to it</span>
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+          <path d="M5 1.5v7M2 5.7l3 2.8 3-2.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </Badge>
+    </a>
+  )
+}
 
 const RESULTS: Record<ReleaseResult, { tone: Tone; label: string }> = {
   success: { tone: 'ok', label: 'Released' },
@@ -178,7 +195,10 @@ export function GapList({ gaps, nameOf }: { gaps: Gap[]; nameOf: (gap: Gap) => s
   return (
     <ul className="gaps">
       {gaps.map((gap) => (
-        <li key={`${gap.product}-${gap.source}`}>
+        <li
+          key={`${gap.product}-${gap.source}`}
+          id={gaps.find(({ product }) => product === gap.product) === gap ? anchorOf('gap', gap.product) : undefined}
+        >
           <StatusIcon tone="neutral" />
           <div>
             <strong>

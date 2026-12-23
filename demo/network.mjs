@@ -11,7 +11,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** What the outside world of Acme answers to each request, as it was at a moment. */
 export function worldAt(now) {
-  const { github, google, messages } = company(now)
+  const { github, google, slack } = company(now)
   return (address, body) => {
     const { host, pathname, searchParams } = new URL(address)
     if (host === 'api.github.com') {
@@ -23,7 +23,7 @@ export function worldAt(now) {
       const found = google(host, pathname, searchParams)
       return found ? json(found) : json({ error: { status: 'NOT_FOUND' } }, 404)
     }
-    if (host === 'slack.com') return json({ ok: true, messages: messages[searchParams.get('channel')] ?? [] })
+    if (host === 'slack.com') return json(slack(pathname.replace('/api/', ''), searchParams))
     if (HEALTHY.test(address)) return json({ status: 'ok' })
     throw new TypeError(`The demo does not reach ${host}`)
   }

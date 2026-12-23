@@ -30,7 +30,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!mayAsk(email, Date.now())) return refuse(429, `That was ${QUESTIONS_PER_HOUR} questions in an hour. Try again later.`)
 
     const signal = AbortSignal.any([request.signal, stop.signal])
-    const data = await portalData(state, [...asked.earlier.map((turn) => turn.question), asked.question])
+    const data = await portalData(state, [...asked.earlier.map((turn) => turn.question), asked.question], asked.alert)
     const pieces = answer({ ...asked, key, data, name: person?.name ?? null, signal })
     // Until there is something to read, a failure can still be told as one.
     const first = await pieces.next()

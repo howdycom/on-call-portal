@@ -84,7 +84,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
                 <h2>
                   <Link href={`/health?product=${product.id}`}>{product.name}</Link>
                 </h2>
-                <StateBadge state={standing} />
+                <StateBadge state={standing} product={product.id} name={product.name} />
               </header>
               <p className="product-plain">{inPlainWords(result)}</p>
               <LiveRelease releases={releases} stage={stage} query={`?product=${product.id}`} now={now} />

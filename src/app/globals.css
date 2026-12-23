@@ -414,6 +414,22 @@ h3 {
   color: var(--info);
 }
 
+.badge-link {
+  display: inline-flex;
+  border-radius: 6px;
+}
+
+.badge-link:hover .badge {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+/* Where the state of a product leads. */
+.finding:target,
+.gaps li:target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
 /* Home */
 
 .products {

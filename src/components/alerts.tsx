@@ -115,6 +115,7 @@ export function AlertList({ slack, findings, state, now }: AlertsProps) {
                   {latest.replies > 0 ? <span>{plural(latest.replies, 'reply', 'replies')}</span> : null}
                   <ExplainButton
                     question={`Explain this alert to me: “${latest.title}”, in ${productOf(latest.product).name}, from ${latest.source}.`}
+                    alert={latest.id}
                   />
                 </p>
               </div>
