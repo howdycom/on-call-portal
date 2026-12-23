@@ -151,17 +151,17 @@ test('a question about an alert goes with what the team wrote in its thread, and
 })
 
 test('an alert that repeated after the page was opened is still the one that was asked about', async () => {
-  const again = { ts: `${NOW / 1000 - 60}.000100`, bot_id: 'B1', text: '<https://app.datadoghq.com/monitors/8801|Triggered: Payments again>' }
+  const again = { ts: `${NOW / 1000 - 60}.000100`, bot_id: 'B1', text: '<https://app.datadoghq.com/monitors/8801|Re-Triggered: Payments>' }
   const before = { ts: `${NOW / 1000 - 9000}.000100`, bot_id: 'B1', text: '<https://app.datadoghq.com/monitors/8801|Triggered: Payments>' }
   const { idOf, threads } = await alertsOfAcme((url) => {
     if (url.pathname === '/api/conversations.replies') return Response.json({ ok: true, messages: [before, { ts: again.ts, user: 'UOTHER001', text: 'On it' }] })
     return url.searchParams.get('channel') === 'C0000000002' ? Response.json({ ok: true, messages: [again, before] }) : null
   })
   answers = [() => claudeSays(['It repeats.'])]
-  const first = idOf(/Payments again/).replace(again.ts, before.ts)
+  const first = idOf(/^Payments$/).replace(again.ts, before.ts)
   await (await ask({ ...QUESTION, alert: first })).text()
   assert.deepEqual(threads, [first])
-  assert.deepEqual([aboutAlert().title, aboutAlert().messagesInSlackThisWeek], ['Payments again', 2])
+  assert.deepEqual([aboutAlert().title, aboutAlert().messagesInSlackThisWeek], ['Payments', 2])
   assert.equal(aboutAlert().thread.replies[0].who, 'somebody outside the on-call team')
 })
 

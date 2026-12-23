@@ -145,6 +145,26 @@ test('one that was closed and arrives again later calls again', async () => {
   assert.deepEqual(calls(), [[30, ANA]])
 })
 
+test('one app that somebody took, or that recovers, does not silence another one of the same monitor', async () => {
+  const app = (minute: number, state: string, name: string, over?: Partial<SlackHistoryMessage>) =>
+    at(minute, `<https://app.datadoghq.com/monitors/8801|${state}: [Shop] App keeps restarting: ${name}>`, over)
+  slack = { [SHOP]: [app(0, 'Triggered', 'shop-worker', reaction('eyes')), app(20, 'Triggered', 'shop-web')] }
+  await minutes(0, 21)
+  assert.deepEqual(calls(), [[20, ANA]])
+
+  made = []
+  save()
+  slack = { [SHOP]: [app(0, 'Triggered', 'shop-worker'), app(0, 'Triggered', 'shop-web'), app(3, 'Recovered', 'shop-worker')] }
+  await minutes(0, 6)
+  assert.deepEqual(calls(), [[0, ANA], [5, ANA]])
+  // It is said once, whatever number of apps there are.
+  assert.equal(made[0]?.form.get('Twiml')?.split('</Say>')[0]?.match(/Payments are too slow/g)?.length, 1)
+  slack = { [SHOP]: [app(0, 'Triggered', 'shop-web'), app(7, 'Recovered', 'shop-web')] }
+  await minutes(7, 20)
+  assert.equal(made.length, 2)
+  assert.equal((await readOnCall()).calls, null)
+})
+
 test('a warning and what is not in the list do not call', async () => {
   slack = { [SHOP]: [monitor(0, 'Warn'), monitor(0, 'Triggered', 9999)], [SITES]: [at(0, 'Incident started on Acme Studio')] }
   await minutes(0, 12)

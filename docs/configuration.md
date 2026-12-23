@@ -146,8 +146,10 @@ The team, its turns and its phones are not here. They are changed in the portal,
 | Field | What it is |
 | --- | --- |
 | `from`, `to` | When the day ends and when it starts, in the time zone of who is on call. 18 and 9 by default. The whole weekend counts too |
-| `alert` | Which one: `datadog-` and the number of the monitor, `uptime-` and the name of the monitor in UptimeRobot, or `sentry-` and the number of the issue. It has to arrive in one of the `alertChannels` |
+| `alert` | Which one: `datadog-` and the number of the monitor, for everything that it watches, `uptime-` and the name of the monitor in UptimeRobot, or `sentry-` and the number of the issue. It has to arrive in one of the `alertChannels` |
 | `says` | What the call says, in English. The text of the alert is never read aloud |
+
+When a monitor of Datadog watches several apps, the portal tells them apart by the title of each alert. Do not put in the name of the monitor something that changes, such as `{{value}}`, because then a recovery does not close its alert.
 
 ## The guide
 

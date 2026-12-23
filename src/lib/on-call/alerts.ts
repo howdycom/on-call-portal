@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { PRODUCTS, SETTINGS, SLACK_URL } from '../config.ts'
 import type { Finding, ProductId } from '../types.ts'
 import { current, personById } from './schedule.ts'
@@ -90,16 +91,29 @@ const withoutPrivate = (text: string) =>
     .replace(/"[^"]*"|“[^”]*”/g, '…')
     .replace(/\b(?=\w*\d)[A-Za-z0-9]{15,18}\b/g, '…')
 
-function shortTitle(text: string): string {
-  const line = withoutPrivate(decode(text))
+const lineOf = (text: string) =>
+  withoutPrivate(decode(text))
     .replace(/:[a-z0-9_+-]+:/g, '')
     .replace(/[*`]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^(Problem|Error): (?=\S)/, '')
-  const sentence = (line.split(/(?<=[a-z)…])[.:] /)[0] as string).replace(/[.:]$/, '')
-  return sentence.length > TITLE_LENGTH ? `${sentence.slice(0, TITLE_LENGTH - 1).trimEnd()}…` : sentence
+const cut = (line: string) => (line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1).trimEnd()}…` : line)
+
+/** The first sentence, because the rest of an error is often about one client. */
+function shortTitle(text: string): string {
+  const line = lineOf(text).replace(/^(Problem|Error): (?=\S)/, '')
+  return cut((line.split(/(?<=[a-z)…])[.:] /)[0] as string).replace(/[.:]$/, ''))
 }
+
+/**
+ * One monitor of Datadog can watch several apps, and each one fails and recovers by itself. Datadog says which one in the
+ * title, with the same words when it recovers. It goes as a hash because the whole title can have what the page leaves out.
+ */
+const monitorKey = (id: string, title: string) =>
+  `datadog-${id}-${createHash('sha256').update(title).digest('hex').slice(0, 12)}`
+
+/** What the configuration calls the alert of a key. For Datadog it is the monitor, with everything that it watches. */
+export const ruleOf = (key: string): string => key.match(/^datadog-\d+/)?.[0] ?? key
 
 function describe(text: string, sender: string): Pick<SlackAlert, 'key' | 'source' | 'title' | 'recovered' | 'warning'> | null {
   const sentry = text.match(SENTRY)
@@ -114,9 +128,10 @@ function describe(text: string, sender: string): Pick<SlackAlert, 'key' | 'sourc
     if (name.includes('[TEST]')) return null
     const [, state = '', title = name] = name.match(/^((?:Re-)?[A-Z][a-z]+(?: [a-z]+)?): (.*)$/) ?? []
     return {
-      key: `datadog-${id}`,
+      key: monitorKey(id, title),
       source: 'Datadog',
-      title: shortTitle(title.replace(/^\s*\[[^\]]*\]\s*/, '')),
+      // Whole, because which app it is comes at the end.
+      title: cut(lineOf(title.replace(/^\s*\[[^\]]*\]\s*/, ''))),
       recovered: state === 'Recovered',
       warning: /^(?:Re-)?Warn/.test(state),
     }

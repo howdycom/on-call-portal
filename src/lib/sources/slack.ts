@@ -49,6 +49,9 @@ export async function loadThread({ id }: SlackAlert, token = process.env.ON_CALL
   return answer.messages as Thread
 }
 
+/** Slack answered, and said that it did not deliver the message. Trying the same again is not likely to help. */
+export class SlackRefusal extends Error {}
+
 /** Writes to a channel, or to a person when it gets the ID of one. */
 export async function postMessage(token: string, to: string, text: string): Promise<void> {
   const answer = await request<{ ok: boolean; error?: string }>('Slack', 'https://slack.com/api/chat.postMessage', {
@@ -56,7 +59,7 @@ export async function postMessage(token: string, to: string, text: string): Prom
     method: 'POST',
     body: { channel: to, text, unfurl_links: false },
   })
-  if (!answer.ok) throw new Error(`Slack refused the message: ${answer.error ?? 'no reason given'}.`)
+  if (!answer.ok) throw new SlackRefusal(`Slack refused the message: ${answer.error ?? 'no reason given'}.`)
 }
 
 /** The alerts of the last week. If one channel cannot be read there is no answer, so that nothing is missing in silence. */
