@@ -3,12 +3,12 @@ import { isHosted } from './hosted.ts'
 const LOGIN: Record<string, string> = { GitHub: 'gh auth login', 'Google Cloud': 'gcloud auth login' }
 
 export function describeFailure(service: string, status: number, hosted = isHosted()): string {
+  // Only these two use the session of whoever runs the portal on a computer. The others always have a key of their own.
+  const login = hosted ? undefined : LOGIN[service]
   if (status === 401)
-    return hosted
-      ? `${service} does not accept the access of the portal.`
-      : `The ${service} session is not valid. Run "${LOGIN[service] ?? 'the login command'}".`
+    return login ? `The ${service} session is not valid. Run "${login}".` : `${service} does not accept the access of the portal.`
   if (status === 403 || status === 404)
-    return hosted ? `The portal cannot read this in ${service}.` : `Your ${service} account cannot read this.`
+    return login ? `Your ${service} account cannot read this.` : `The portal cannot read this in ${service}.`
   if (status === 429) return `${service} is limiting how often it can be asked. The portal will try again.`
   return `${service} answered with an error (${status}). The portal will try again.`
 }

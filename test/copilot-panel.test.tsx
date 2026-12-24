@@ -4,12 +4,12 @@ import userEvent from '@testing-library/user-event'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'vitest'
 import { connect } from '../demo/network.mjs'
-import { AlertList } from '../src/components/alerts.tsx'
 import { Answer } from '../src/components/answer.tsx'
 import { Copilot, ExplainButton } from '../src/components/copilot.tsx'
 import { FindingList } from '../src/components/findings.tsx'
+import { SignalList } from '../src/components/signals.tsx'
 import { MAX_EARLIER, MAX_QUESTION, type Question } from '../src/lib/copilot/limits.ts'
-import { broken, finding, group, NOW, ok, team } from './support/fixtures.ts'
+import { broken, finding, group, NOW, ok, team, trackedError } from './support/fixtures.ts'
 
 /** The answers of the server, which each test writes by hand. The route has its own tests, in copilot.test.ts. */
 class Reply {
@@ -43,7 +43,7 @@ const show = () =>
       <ExplainButton question="Explain this problem to me: “The export license check keeps failing”, in Studio." />
     </Copilot>,
   )
-const button = (name: string) => screen.getByRole('button', { name })
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const panel = () => screen.queryByRole('complementary', { name: 'Copilot' })
 const field = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your question' })
 const log = () => screen.getByRole('log')
@@ -68,7 +68,7 @@ test('with the panel already open, closing it still goes back to where one was b
   answers = [said('It is the license.')]
   show()
   await user.click(button('Ask the copilot'))
-  await user.click(button('Explain this'))
+  await user.click(button(/^Explain this/))
   await screen.findByText('It is the license.')
   await user.click(button('Close the copilot'))
   await waitFor(() => assert.ok(document.activeElement === button('Ask the copilot')))
@@ -79,7 +79,7 @@ test('“Explain this” asks about that problem, and the answer shows as it arr
   const reply = new Reply()
   answers = [() => reply.response]
   show()
-  await user.click(button('Explain this'))
+  await user.click(button(/^Explain this/))
   await waitFor(() => assert.ok(document.activeElement === panel()))
   assert.ok(await within(log()).findByText('Reading the portal'))
   assert.equal(log().getAttribute('aria-busy'), 'true')
@@ -129,7 +129,7 @@ test('a new question stops the one before, and so does closing the page', async 
   const [first, second] = [new Reply(), new Reply()]
   answers = [() => first.response, () => second.response]
   const { unmount } = show()
-  await user.click(button('Explain this'))
+  await user.click(button(/^Explain this/))
   await waitFor(() => assert.equal(sent.length, 1))
   first.say('The first')
   await screen.findByText('The first')
@@ -157,7 +157,7 @@ test('a failure says what the portal says about it, and the same question can be
     said('It is well.'),
   ]
   show()
-  await user.click(button('Explain this'))
+  await user.click(button(/^Explain this/))
   assert.match((await screen.findByRole('alert')).textContent, /^That was 40 questions in an hour/)
   await user.click(button('Ask again'))
   await screen.findByText(/^The copilot could not answer\./)
@@ -181,10 +181,10 @@ test('about an alert, the question says which one, and so does what comes after 
   const twins = [group({ id: 'C1-1.1', key: 'a' }), group({ id: 'C1-2.2', key: 'b' })]
   render(
     <Copilot>
-      <AlertList slack={ok(twins)} findings={[]} state={team()} now={NOW} />
+      <SignalList slack={ok(twins)} errors={null} monitors={null} findings={[]} state={team()} now={NOW} />
     </Copilot>,
   )
-  await user.click(screen.getAllByRole('button', { name: 'Explain this' })[1] as HTMLElement)
+  await user.click(screen.getAllByRole('button', { name: /^Explain this/ })[1] as HTMLElement)
   await screen.findByText('It is the disk.')
   await waitFor(() => assert.ok(document.activeElement === panel()))
   await user.type(field(), 'Who said it?{Enter}')
@@ -198,6 +198,49 @@ test('about an alert, the question says which one, and so does what comes after 
   assert.equal(sent.at(-1)?.asked.alert, undefined)
 })
 
+test('about an error, its numbers are above the answer from the beginning, and only for that question', async () => {
+  const user = userEvent.setup()
+  const reply = new Reply()
+  answers = [() => reply.response, said('Nobody.')]
+  const taken = group({ key: 'sentry-2', id: 'C1-2.2', eyes: ['UBETO0001'] })
+  render(
+    <Copilot>
+      <SignalList
+        slack={ok([taken])}
+        errors={ok([trackedError(), trackedError({ key: 'sentry-2', people: 0, days: [...Array(13).fill(0), 31] })])}
+        monitors={null}
+        findings={[]}
+        state={team()}
+        now={NOW}
+      />
+    </Copilot>,
+  )
+  const [first, second] = screen.getAllByRole('button', { name: /^Explain this/ }) as [HTMLElement, HTMLElement]
+  await user.click(first)
+  assert.ok(await within(log()).findByText('Reading the portal'))
+  const facts = () => [...log().querySelectorAll('dl > div')].map((row) => [...row.children].map((part) => part.textContent))
+  assert.deepEqual(facts(), [
+    ['Last 7 days', '142 times, 6 in the 7 before'],
+    ['First time', '51 days ago'],
+  ])
+  assert.ok(within(log()).getByRole('img', { name: /^The coupon is applied twice: times per day over 14 days, highest 33$/ }))
+  assert.equal(sent[0]?.asked.alert, 'sentry-1')
+  assert.equal(sent[0]?.asked.question, 'Explain this error to me: “The coupon is applied twice”, in Shop, from Sentry.')
+  reply.say('Look at it now.')
+  reply.end()
+  await screen.findByText('Look at it now.')
+  await user.type(field(), 'Who has it?{Enter}')
+  await screen.findByText('Nobody.')
+  assert.equal(log().querySelectorAll('dl').length, 1)
+
+  answers = [said('Beto.')]
+  await user.click(button('Start over'))
+  await user.click(second)
+  await screen.findByText('Beto.')
+  assert.deepEqual(facts()[0], ['Last 7 days', '31 times, none in the 7 before'])
+  assert.equal(sent.at(-1)?.asked.alert, 'C1-2.2')
+})
+
 test('a problem that also has an alert in Slack asks with it, and one that does not asks without', async () => {
   const user = userEvent.setup()
   answers = [said('One.'), said('Two.'), said('Three.')]
@@ -209,7 +252,7 @@ test('a problem that also has an alert in Slack asks with it, and one that does 
     </Copilot>
   )
   const { rerender } = render(list(slack))
-  const [first, second] = screen.getAllByRole('button', { name: 'Explain this' }) as [HTMLElement, HTMLElement]
+  const [first, second] = screen.getAllByRole('button', { name: /^Explain this/ }) as [HTMLElement, HTMLElement]
   await user.click(first)
   await screen.findByText('One.')
   await user.click(second)

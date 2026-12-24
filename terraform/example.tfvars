@@ -16,6 +16,10 @@ github_app_secrets = {
 slack_token_secret   = "on-call-portal-slack-token"
 anthropic_key_secret = "on-call-portal-anthropic-key"
 
+# What Sentry and Datadog know that never reached Slack. They also need their part of the configuration.
+# sentry_token_secret  = "on-call-portal-sentry-token"
+# datadog_token_secret = "on-call-portal-datadog-token"
+
 # Calls after hours. Turn them on when the team has tried them from Schedule.
 # twilio_secrets = {
 #   account = "on-call-portal-twilio-account"

@@ -2,7 +2,7 @@
 
 What whoever is on call needs, in one place: what is broken and what to do, who is on it, what is live, how healthy it is, and how long pull requests take.
 
-It is for teams with a few products and one on-call rotation. It reads GitHub, Google Cloud and Slack, and says in plain words what is happening and what to do. The only thing it saves is the on-call schedule, with the phones of the team if you use the calls.
+It is for teams with a few products and one on-call rotation. It reads GitHub, Google Cloud, Slack, and also Sentry and Datadog if you connect them, and says in plain words what is happening and what to do. The only thing it saves is the on-call schedule, with the phones of the team if you use the calls.
 
 [Howdy](https://howdy.com) built it to look after its own products. Nothing in the code depends on Howdy: your products, channels, guide and runbooks go in one file.
 
@@ -19,7 +19,7 @@ npm ci
 npm run demo
 ```
 
-Then open http://localhost:4311. The demo never leaves your computer: a made-up company answers in the place of GitHub, Google Cloud and Slack. You can change its schedule too. It is gone when you stop it.
+Then open http://localhost:4311. The demo never leaves your computer: a made-up company answers in the place of GitHub, Google Cloud, Slack, Sentry and Datadog. You can change its schedule too. It is gone when you stop it.
 
 ## Use it with your products
 
@@ -40,8 +40,8 @@ When it looks right, [put it on Google Cloud](docs/deploy.md) with Terraform, be
 
 | Page | What it says | Where it comes from |
 | --- | --- | --- |
-| Home | How each product is, who is on it this week, and what needs attention. The state of a product takes you to its problem | The rules in `src/lib/status.ts`, over everything below. Of the pull requests, only a merge queue that does not move |
-| On call | What is failing now, who leads it and what to do. Also the guide for each case, and the schedule | The schedule, the guide of your configuration, and the reactions in Slack |
+| Home | How each product is, who is on it this week, and what needs attention. The state of a product takes you to its problem | The rules in `src/lib/status.ts`, over everything below. Of the pull requests, only a merge queue that does not move. Of Sentry and Datadog, only the monitors that fail |
+| On call | What is failing now, who leads it and what to do. Also the guide for each case, and the schedule | The schedule, the guide of your configuration, the reactions in Slack, and Sentry and Datadog if they are connected |
 | Releases | What is live, what goes out next, what stops it, and in which release a pull request went out | GitHub Actions, pull requests and releases |
 | Health | Services, scheduled tasks, health checks and databases | Cloud Run, Cloud Scheduler, Cloud SQL, Cloud Monitoring, and your health addresses |
 | Pull requests | Which pull request has the turn in the merge queue, what goes in next and why. Also what a bot repaired for the queue and what still waits for a person, what each open one waits for, and how long changes take to reach production | GitHub, and [howdycom/merge-queue](https://github.com/howdycom/merge-queue) for the queue. Bots are left out of the times |
@@ -55,6 +55,7 @@ A product does not have to use all of it. What the portal cannot check, it says.
 - A failed or stopped release goes to whoever runs the releases, and everything else to who is on call.
 - Whether somebody is on it comes from Slack: 👀 on the alert from who is on call means “on it”, 👀 from anybody else means that person is looking, and ✅ means closed. A reply without 👀 does not count.
 - The portal understands the alerts of Sentry, Datadog and UptimeRobot, and the ones from any bot with “deploy” in its name. When one monitor of Datadog watches several apps, each app is an alert of its own, with its own 👀.
+- With [Sentry and Datadog](docs/configuration.md#sentry-and-datadog) connected, the page also has what never arrived in Slack. Each problem is one row, with its alert in Slack if there is one, and what nobody has goes first. This part is a beta: it only shows in the portal, and sends no message and no call. The rules are in `src/lib/on-call/signals.ts`.
 - Who is on call gets a direct message for each new message in the channels, within a minute. Several that arrive together go in one. Left out: replies in threads, tests, recoveries, what that person wrote or already reacted to, and what has a ✅. The rules are in `src/lib/on-call/notices.ts`.
 - If Slack says that it cannot deliver that message to who is on call, it goes to the backup, and Schedule says why. With any other failure it is tried again.
 - In the watched channels, where people write, the text is never kept, shown or copied.
@@ -83,7 +84,8 @@ With a key of the [Claude API](https://platform.claude.com), every page has a co
 ![The copilot explains a failing task, next to the list of problems](assets/screenshots/copilot.png)
 
 - It answers only from what the portal shows, and links each answer to its source. What the portal does not know, it says, with where to look.
-- “Explain this” next to an alert also reads its thread in Slack, so the answer has the cause that the team found, what they decided, and who said it. If nobody wrote there, it says so. It has no access to Sentry or Datadog.
+- “Explain this” next to an alert also reads its thread in Slack, so the answer has the cause that the team found, what they decided, and who said it. If nobody wrote there, it says so.
+- With [Sentry and Datadog](docs/configuration.md#sentry-and-datadog) connected, that answer also says if the problem is new or came back, how often it happened in the last 14 days and how many people it reached, to help to decide what goes first.
 - It only reads. It cannot approve, release, react or write to anybody.
 - It does not compare people.
 - Each person can ask 40 questions in an hour. The key is on the server, and [SECURITY.md](SECURITY.md) says what goes to Anthropic.
@@ -124,6 +126,10 @@ Without a key there is no copilot, and the rest of the portal is the same. The d
 
 <img src="assets/screenshots/copilot-phone.png" alt="The copilot on a phone" width="390">
 
+With Sentry connected, “Explain this” starts with the numbers of the error. The answer in this one is an example, written by hand.
+
+![An error of Sentry with its times per day, and under them whether to look at it now and what to do first](assets/screenshots/copilot-error.png)
+
 ### Calls after hours
 
 ![Each person saves their phone, and can ask for a call to try it](assets/screenshots/calls-phone.png)
@@ -132,7 +138,9 @@ Without a key there is no copilot, and the rest of the portal is the same. The d
 
 ### On call now
 
-![Current on-call assignments, failing tasks, and Slack alerts](assets/screenshots/on-call-now.png)
+![Current on-call assignments, failing tasks, and the other alerts of Sentry, Datadog and Slack](assets/screenshots/on-call-now.png)
+
+<img src="assets/screenshots/on-call-phone.png" alt="The other alerts on a phone" width="390">
 
 ### On-call guide
 

@@ -330,6 +330,15 @@ export interface Standing {
   sites: EndpointCheck[] | null
   state: ProductState
   findings: Finding[]
+  /** How many monitors of Datadog fail and are not in the findings. */
+  failingMonitors?: number
+}
+
+/** A monitor that fails counts for its product, also when the checks of the portal find nothing. */
+export function withMonitors<T extends Standing>(standing: T, failing: number) {
+  const onlyMonitors = failing > 0 && standing.state !== 'problem' && standing.state !== 'check'
+  const state: ProductState = onlyMonitors ? 'check' : standing.state
+  return { ...standing, failingMonitors: failing, onlyMonitors, state }
 }
 
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
@@ -342,13 +351,15 @@ export function verdict(products: Standing[]): string {
   if (down.length > 0) return `${upper(list(down))} ${down.length === 1 ? 'is' : 'are'} not answering`
   const findings = products.flatMap((product) => product.findings)
   const problems = findings.filter((finding) => finding.severity === 'critical').length
+  const monitors = products.reduce((total, { failingMonitors = 0 }) => total + failingMonitors, 0)
   const checks = findings.filter((finding) => finding.severity === 'warning').length
   if (products.some((product) => !product.sites || product.sites.length === 0)) {
     return problems > 0 ? `${plural(problems, 'problem')} in production` : 'Part of production could not be checked'
   }
   const up = `${products.length === 1 ? `${products[0]?.name} is` : 'The products are'} up`
   if (problems > 0) return `${up}, with ${plural(problems, 'problem')} to fix`
-  if (checks > 0) return `${up}, with ${plural(checks, 'thing')} to look at`
+  if (checks > 0) return `${up}, with ${plural(checks + monitors, 'thing')} to look at`
+  if (monitors > 0) return `${up}, with ${plural(monitors, 'failing monitor')}`
   if (products.some((product) => product.state === 'unknown')) return 'Part of production could not be checked'
   return products.some((product) => product.state === 'partial')
     ? `${up}. No problems in what was checked`
@@ -366,12 +377,15 @@ const KIND_TEXT: Record<Exclude<FindingKind, 'site'>, (count: number) => string>
 }
 
 /** What works and what does not in one product, without technical names. */
-export function inPlainWords({ sites, state, findings }: Standing): string {
+export function inPlainWords({ sites, state, findings, failingMonitors = 0 }: Standing): string {
   const open = findings.filter((finding) => finding.severity !== 'recovered')
   const failing = Object.entries(KIND_TEXT).flatMap(([kind, text]) => {
     const count = open.filter((finding) => finding.kind === kind).length
     return count > 0 ? [text(count)] : []
   })
+  if (failingMonitors > 0) {
+    failing.push(`${plural(failingMonitors, 'monitor')} ${failingMonitors === 1 ? 'is' : 'are'} failing in Datadog.`)
+  }
   const down = sites?.filter((site) => !site.up) ?? []
   const reach =
     !sites || sites.length === 0

@@ -35,6 +35,8 @@ Each one of `products` has:
 | `googleCloud` | `project`, `region` and `productionSuffix`. The portal reads the Cloud Run services and jobs, and the Cloud Scheduler tasks, whose name ends in the suffix. Leave the suffix out if the whole project is production |
 | `databases` | `project` and `instances` in Cloud SQL |
 | `mergeQueue` | Only if [howdycom/merge-queue](https://github.com/howdycom/merge-queue) merges its pull requests. See below |
+| `sentryProjects` | The short names of its projects in [Sentry](#sentry-and-datadog). A project can only be in one product |
+| `datadogMonitors` | A search of [Datadog](#sentry-and-datadog) that finds its production monitors, such as `team:shop env:production` |
 | `missing` | What the portal cannot check about this product, in one sentence. It is shown wherever that would be |
 | `windows` | When a release opens, as `opensUtcHour` and `weekdays` (0 is Sunday). They only say what is next: the schedule is the one of your workflows, so change both together |
 | `skipDays` | Days without releases, as `month-day` |
@@ -181,6 +183,26 @@ When a monitor of Datadog watches several apps, the portal tells them apart by t
 
 Four cases are needed, because the portal opens them for the problems that it finds: `site-down`, `new-error`, `release-failed` and `background`. If a product has a merge queue, `merge-queue` is needed too. If another case explains a problem better, give it the beginning of the id of that problem in `findings`, as in `task-studio-studio-export`: the kind of problem, the product and the name.
 
+## Sentry and Datadog
+
+Both are optional, and each one works without the other. With them, the portal reads the open errors and the monitors that are not well every minute, joins each one with its alert in Slack, and shows the ones that never arrived there. It does not send messages or calls about them.
+
+```json
+"sentry": { "organization": "acme" },
+"datadog": { "site": "datadoghq.com" }
+```
+
+| Field | What it is |
+| --- | --- |
+| `sentry.organization` | The short name of your organization in Sentry |
+| `sentry.environment` | Only the errors of this environment count. `production` by default, and `null` for all of them |
+| `sentry.url` | The address of your Sentry, if you host it. `https://sentry.io` by default |
+| `datadog.site` | The [site](https://docs.datadoghq.com/getting_started/site/) of your account. `datadoghq.com` by default |
+
+Then say in each product which `sentryProjects` and `datadogMonitors` are its own. From Sentry come the errors that nobody resolved or archived, with the level error or fatal, that happened in the last 14 days. From Datadog come the monitors that fail, warn or have no data, without the muted ones.
+
+Each one needs a [token](deploy.md#6-sentry-and-datadog). Until it has one, the portal says that it is not connected yet.
+
 ## Environment
 
 Terraform sets these on the server. On a computer, put the ones you need in `.env.local`.
@@ -193,6 +215,8 @@ Terraform sets these on the server. On a computer, put the ones you need in `.en
 | `GITHUB_TOKEN` | A token that can read them, when there is no App. On a computer without any of them, the portal uses the session of `gh` |
 | `ON_CALL_BUCKET` | The bucket with the schedule. Without it, the schedule is in `data/on-call.json` |
 | `ON_CALL_SLACK_TOKEN` | The token of the Slack app. With it, and once a lead confirms the order, the direct messages are on |
+| `ON_CALL_SENTRY_TOKEN` | A token of Sentry with `event:read`. It also needs `sentry` in the configuration |
+| `ON_CALL_DATADOG_TOKEN` | A token of Datadog with `monitors_read` and `events_read`. It also needs `datadog` in the configuration |
 | `ON_CALL_SLACK_DM` | `off` stops the direct messages |
 | `ON_CALL_SLACK_DM_FINDINGS` | `on` also tells the problems that the portal finds by itself |
 | `ON_CALL_SLACK_CHANNEL` | The id of a channel. It turns on the Monday announcement there, and the personal reminders |

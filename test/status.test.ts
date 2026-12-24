@@ -10,6 +10,7 @@ import {
   stageFindings,
   taskFinding,
   verdict,
+  withMonitors,
   type Standing,
 } from '../src/lib/status.ts'
 import { ago, broken, endpoint, finding, health, NOW, ok, release, releaseInfo, service, stage, task } from './support/fixtures.ts'
@@ -123,6 +124,8 @@ test('one sentence says how production is', () => {
     [[standing({ sites: [], findings: [critical] })], '1 problem in production'],
     [[standing({ findings: [critical, warning] })], 'Studio is up, with 1 problem to fix'],
     [[standing({ findings: [warning, warning] })], 'Studio is up, with 2 things to look at'],
+    [[standing({ findings: [warning], failingMonitors: 2 })], 'Studio is up, with 3 things to look at'],
+    [[standing({ failingMonitors: 1 }), standing()], 'The products are up, with 1 failing monitor'],
     [[standing({ state: 'unknown' })], 'Part of production could not be checked'],
     [[standing({ state: 'partial' })], 'Studio is up. No problems in what was checked'],
   ]
@@ -140,6 +143,19 @@ test('what fails in a product reads without technical names', () => {
   assert.equal(inPlainWords(standing({ sites: null, state: 'unknown' })), 'It could not be checked. No problems in what was checked.')
   assert.equal(inPlainWords(standing({ sites: [endpoint({ up: false })], state: 'problem' })), 'Not answering: Web.')
   assert.equal(inPlainWords(standing()), 'It is up, and nothing is failing.')
+  assert.equal(inPlainWords(standing({ failingMonitors: 1 })), 'It is up. 1 monitor is failing in Datadog.')
+  assert.equal(
+    inPlainWords(standing({ findings: two, failingMonitors: 2 })),
+    'It is up. 2 background tasks are failing. 2 monitors are failing in Datadog.',
+  )
+})
+
+test('a failing monitor is something to look at, and does not hide a problem', () => {
+  assert.equal(withMonitors(standing(), 0).state, 'clear')
+  const [alone, both, worse] = (['unknown', 'check', 'problem'] as const).map((state) => withMonitors(standing({ state }), 1))
+  assert.deepEqual([alone?.state, alone?.onlyMonitors], ['check', true])
+  assert.deepEqual([both?.state, both?.onlyMonitors], ['check', false])
+  assert.deepEqual([worse?.state, worse?.onlyMonitors], ['problem', false])
 })
 
 test('a merge queue where something could go in, and nothing did for 3 hours, needs a look', () => {

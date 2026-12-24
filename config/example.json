@@ -24,12 +24,14 @@
         "repairs": { "holdLabel": "do not merge" }
       },
       "databases": { "project": "acme-shop", "instances": ["shop-mysql", "shop-mysql-replica"] },
+      "sentryProjects": ["shop-web", "shop-admin"],
+      "datadogMonitors": "team:shop env:production",
       "endpoints": [
         { "name": "Store", "url": "https://shop.example.com/api/health" },
         { "name": "Admin", "url": "https://admin.example.com/api/health" },
         { "name": "API", "url": "https://api.example.com/health" }
       ],
-      "missing": "Shop does not run on Google Cloud, so its server errors and background workers are not read.",
+      "missing": "Shop does not run on Google Cloud, so its error rate and background workers are not measured. Its errors in Sentry are in Other alerts, in On call.",
       "windows": [
         { "opensUtcHour": 11, "weekdays": [1, 2, 3, 4, 5] },
         { "opensUtcHour": 19, "weekdays": [1, 2, 3, 4] }
@@ -49,6 +51,8 @@
       },
       "googleCloud": { "project": "acme-studio", "productionSuffix": "-production" },
       "databases": { "project": "acme-studio", "instances": ["studio-postgres-production"] },
+      "sentryProjects": ["studio"],
+      "datadogMonitors": "team:studio env:production",
       "endpoints": [{ "name": "Web", "url": "https://studio.example.com/api/health" }],
       "windows": [
         { "opensUtcHour": 11, "weekdays": [1, 2, 3, 4, 5] },
@@ -65,6 +69,8 @@
       "mergeQueue": { "tier2TitleRegex": "^\\[(#\\d+|FND-)" },
       "googleCloud": { "project": "acme-finder", "productionSuffix": "-production" },
       "databases": { "project": "acme-finder", "instances": ["finder-postgres-production"] },
+      "sentryProjects": ["finder"],
+      "datadogMonitors": "team:finder env:production",
       "endpoints": [
         { "name": "Search page", "url": "https://finder.example.com/" },
         { "name": "Search API", "url": "https://finder-api.example.com/health" }
@@ -96,6 +102,8 @@
     "watchedChannels": [{ "id": "C0000000004", "name": "#support" }],
     "announceChannel": "#engineering"
   },
+  "sentry": { "organization": "acme" },
+  "datadog": { "site": "datadoghq.com" },
   "onCall": {
     "handoverHour": 9,
     "firstLead": null,

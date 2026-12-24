@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'vitest'
 import example from '../config/example.json' with { type: 'json' }
+import minimal from '../config/minimal.json' with { type: 'json' }
 import { isProductId, loadSettings, productOf } from '../src/lib/config.ts'
 import { parseSettings } from '../src/lib/settings.ts'
 
@@ -118,6 +119,52 @@ test('a merge queue with nothing written has the defaults of the action', () => 
   })
   const app = changed((copy) => void Object.assign(copy.products[0] as object, { mergeQueue: { repairs: { account: 'acme-repairs[bot]' } } }))
   assert.equal(parseSettings(app, 'example').products[0]?.mergeQueue?.repairs?.account, 'acme-repairs')
+})
+
+test('Sentry and Datadog are off by default, and each product says what is its own', () => {
+  const settings = parseSettings(example, 'example')
+  assert.deepEqual(settings.sentry, { organization: 'acme', environment: 'production', url: 'https://sentry.io' })
+  assert.deepEqual(settings.datadog, { site: 'datadoghq.com' })
+  const without = parseSettings(minimal, 'minimal')
+  assert.deepEqual([without.sentry, without.datadog], [null, null])
+  assert.deepEqual([without.products[0]?.sentryProjects, without.products[0]?.datadogMonitors], [[], null])
+
+  const { sentry: _sentry, datadog: _datadog, ...rest } = example
+  const missing = refused(rest)
+  assert.match(missing, /products\.0\.sentryProjects: The part sentry is missing\./)
+  assert.match(missing, /products\.2\.datadogMonitors: The part datadog is missing\./)
+  const twice = changed((copy) => void copy.products[1]?.sentryProjects.push('shop-web'))
+  assert.match(refused(twice), /The project shop-web of Sentry is twice\./)
+})
+
+test('a key of Sentry or Datadog only goes to an address of theirs, with encryption', () => {
+  const sentry = (over: object) => ({ ...example, sentry: { organization: 'acme', ...over } })
+  assert.equal(parseSettings(sentry({ url: 'https://sentry.acme.test/' }), 'example').sentry?.url, 'https://sentry.acme.test')
+  assert.equal(parseSettings(sentry({ environment: null }), 'example').sentry?.environment, null)
+  for (const url of ['http://sentry.acme.test', 'sentry.io', 'javascript:alert(1)']) {
+    assert.match(refused(sentry({ url })), /sentry\.url: Write a full address that starts with https/)
+  }
+  assert.match(refused(sentry({ organization: 'acme/../other' })), /sentry\.organization: /)
+  for (const site of [
+    'datadoghq.com',
+    'us3.datadoghq.com',
+    'datadoghq.eu',
+    'ap1.datadoghq.com',
+    'ddog-gov.com',
+    'us2.ddog-gov.com',
+  ]) {
+    assert.equal(parseSettings({ ...example, datadog: { site } }, 'example').datadog?.site, site)
+  }
+  for (const site of [
+    'evil.test',
+    'datadoghq.com.evil.test',
+    'evil.test/datadoghq.com',
+    'https://datadoghq.com',
+    'app.datadoghq.com',
+    '',
+  ]) {
+    assert.match(refused({ ...example, datadog: { site } }), /datadog\.site: Write the site of Datadog/)
+  }
 })
 
 test('the calls after hours need hours that make sense, and alerts that exist once', () => {

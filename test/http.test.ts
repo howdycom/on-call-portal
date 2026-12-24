@@ -45,7 +45,9 @@ test('a service that does not answer and one that refuses are told apart', async
 
 test('a session that ended says how to start another, on a computer only', () => {
   assert.equal(describeFailure('GitHub', 401, false), 'The GitHub session is not valid. Run "gh auth login".')
-  assert.equal(describeFailure('Slack', 401, false), 'The Slack session is not valid. Run "the login command".')
+  // The others have a key of their own, also on a computer.
+  assert.equal(describeFailure('Sentry', 401, false), 'Sentry does not accept the access of the portal.')
+  assert.equal(describeFailure('Sentry', 403, false), 'The portal cannot read this in Sentry.')
   assert.equal(describeFailure('GitHub', 401, true), 'GitHub does not accept the access of the portal.')
   assert.equal(describeFailure('GitHub', 404, false), 'Your GitHub account cannot read this.')
   assert.equal(describeFailure('GitHub', 403, true), 'The portal cannot read this in GitHub.')

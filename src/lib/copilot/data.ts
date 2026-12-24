@@ -1,7 +1,7 @@
-import { productOf, PRODUCTS, PULL_WINDOW_DAYS, TIME_ZONE_LABEL } from '../config.ts'
+import { productOf, PRODUCTS, PULL_WINDOW_DAYS, SETTINGS, TIME_ZONE_LABEL } from '../config.ts'
 import { findPull, getMergedPulls, getOpenPulls } from '../data.ts'
-import { describeSchedule, formatDayClock, formatDuration, formatPercent } from '../format.ts'
-import { alertAbout, careOf, openAlerts, type AlertGroup, type Care } from '../on-call/alerts.ts'
+import { describeSchedule, formatAgo, formatDayClock, formatDuration, formatPercent } from '../format.ts'
+import { alertAbout, careOf, openAlerts, ruleOf, type AlertGroup, type Care } from '../on-call/alerts.ts'
 import { caseFor, GUIDE, leadOf, ROLE } from '../on-call/guide.ts'
 import { current, HANDOVER_LABEL, nameOf, shiftDay, SLOTS, weeksFrom } from '../on-call/schedule.ts'
 import { readThread } from '../on-call/thread.ts'
@@ -9,17 +9,37 @@ import type { OnCallState, Slot } from '../on-call/types.ts'
 import { loadOverview } from '../overview.ts'
 import { partOf } from '../parts.ts'
 import { approvalToMerge, mergeToProduction, readyToMerge } from '../pull-math.ts'
+import { DAYS_OF_EVENTS, loadMonitorChanges } from '../sources/datadog.ts'
 import { dayKey, recentDays } from '../sources/github.ts'
 import { getMergeQueue } from '../sources/merge-queue.ts'
 import { getRepairs } from '../sources/repairs.ts'
+import { loadError } from '../sources/sentry.ts'
 import { loadThread } from '../sources/slack.ts'
 import { inPlainWords, verdict } from '../status.ts'
-import type { Distribution, Finding, MergedPull, MergeQueue, OpenPull, Release, ReleaseInfo, ReleaseStage, Repairs, Snapshot } from '../types.ts'
+import type {
+  Distribution,
+  ErrorState,
+  FailingMonitor,
+  Finding,
+  MergedPull,
+  MergeQueue,
+  MonitorState,
+  OpenPull,
+  ProductId,
+  Release,
+  ReleaseInfo,
+  ReleaseStage,
+  Repairs,
+  Snapshot,
+  TrackedError,
+} from '../types.ts'
 
 const WEEKS = 6
 const LATEST = 8
 /** The oldest ones first, as in the page of pull requests. Some repositories have hundreds. */
 const LISTED_PULLS = 40
+/** The ones that happened last go first. */
+const LISTED_ERRORS = 40
 
 const at = (time: string | number | null) => (time === null ? null : formatDayClock(time))
 
@@ -55,23 +75,125 @@ function alertOf(group: AlertGroup, state: OnCallState, slot: Slot, now: number)
   }
 }
 
-/** The alert that a question is about, with its thread. Only one that the portal shows, so nobody can ask for any other message. */
-async function alertIn(id: string | undefined, slack: Snapshot<AlertGroup[]>, state: OnCallState, now: number) {
+const ERROR_STATE: Record<ErrorState, string> = {
+  new: 'new',
+  back: 'came back after somebody resolved it',
+  growing: 'happens much more than before',
+  known: 'known for a while',
+}
+
+const MONITOR_STATE: Record<MonitorState, string> = {
+  failing: 'fails',
+  warning: 'warns, but does not fail yet',
+  noData: 'has no data, so nobody knows if what it watches is well',
+}
+
+const since = (time: string | null, now: number) => time && `${at(time)} (${formatAgo(time, now)})`
+
+const errorOf = (error: TrackedError, now: number) => ({
+  product: productOf(error.product).name,
+  name: error.name,
+  title: error.title,
+  whereItHappens: error.place,
+  state: ERROR_STATE[error.state],
+  firstTime: since(error.firstSeen, now),
+  lastTime: since(error.lastSeen, now),
+  times: {
+    sinceItExists: error.total,
+    last24Hours: error.last24Hours,
+    eachOfTheLast14DaysWithTodayAtTheEnd: error.days.join(', '),
+  },
+  peopleInTheLast14Days: error.people || 'Sentry does not know',
+  url: error.url,
+})
+
+const monitorOf = (monitor: FailingMonitor, now: number) => ({
+  product: productOf(monitor.product).name,
+  title: monitor.title,
+  state: MONITOR_STATE[monitor.state],
+  parts: monitor.parts,
+  since: since(monitor.since, now),
+  url: monitor.url,
+})
+
+/** Reads something about the alert of a question. What cannot be read says why, and the rest of the answer goes on. */
+async function readOrSay<T>(what: string, load: () => Promise<T>): Promise<T | { noData: string }> {
+  try {
+    return await load()
+  } catch (error) {
+    console.error(`${what} could not be read`, error)
+    return { noData: (error as Error).message }
+  }
+}
+
+/** What Sentry or Datadog know about one alert, asked at this moment. */
+function historyOf(key: string, product: ProductId, now: number) {
+  const { sentry, datadog } = SETTINGS
+  if (sentry && key.startsWith('sentry-')) {
+    return readOrSay('The history of an error', async () => {
+      const { status, firstRelease, lastRelease, changes, ...error } = await loadError(sentry, key, product)
+      const happened = changes.map(({ what, at: time }) => ({ what, when: since(time, now) }))
+      return {
+        tool: 'Sentry',
+        ...errorOf(error, now),
+        open: status === 'unresolved',
+        firstRelease,
+        lastRelease,
+        changes: happened,
+      }
+    })
+  }
+  if (datadog && key.startsWith('datadog-')) {
+    return readOrSay('The history of a monitor', async () => {
+      const changes = await loadMonitorChanges(datadog, ruleOf(key))
+      return {
+        tool: 'Datadog',
+        days: DAYS_OF_EVENTS,
+        timesItFailed: changes.filter(({ what }) => what === 'failed').length,
+        latestChanges: changes.slice(0, LATEST).map(({ what, at: time, parts }) => ({ what, when: since(time, now), parts })),
+      }
+    })
+  }
+  return 'The portal does not read the tool of this alert'
+}
+
+type Direct = { errors: Snapshot<TrackedError[]> | null; monitors: Snapshot<FailingMonitor[]> | null }
+
+/**
+ * What a question is about: its message in Slack with the thread, and what Sentry or Datadog know. Only what the portal shows,
+ * so nobody can ask for any other message or error.
+ */
+async function alertIn(id: string | undefined, slack: Snapshot<AlertGroup[]>, direct: Direct, state: OnCallState, now: number) {
   if (!id) return 'The question does not come from an alert'
-  if (slack.state === 'error') return { noData: slack.error }
-  for (const group of slack.data) {
-    const alert = [group.latest, ...group.earlier].find((item) => item.id === id)
-    if (!alert) continue
-    const about = alertOf(group, state, 'onCall', now)
-    try {
-      const nameOfSlack = (slackId: string) => state.people.find((person) => person.slackId === slackId)?.name ?? null
-      return { ...about, thread: { of: at(alert.at), ...readThread(await loadThread(alert), nameOfSlack) } }
-    } catch (error) {
-      console.error('The thread of an alert could not be read', error)
-      return { ...about, thread: { noData: (error as Error).message } }
+  const groups = slack.state === 'ok' ? slack.data : []
+  const group = groups.find(
+    ({ key, latest, earlier }) => ruleOf(key) === id || [latest, ...earlier].some((alert) => alert.id === id),
+  )
+  // The same thing has one name in the three tools, so a message in Slack also finds what its tool says now.
+  const name = group ? ruleOf(group.key) : id
+  const error = direct.errors?.state === 'ok' ? direct.errors.data.find(({ key }) => key === name) : undefined
+  const monitor = direct.monitors?.state === 'ok' ? direct.monitors.data.find(({ key }) => key === name) : undefined
+  const shown = error ?? monitor ?? group?.latest
+  if (!shown) {
+    return {
+      noData:
+        slack.state === 'error' ? slack.error : 'The portal no longer has this alert. It only keeps the ones of the last week.',
     }
   }
-  return { noData: 'The portal no longer has this alert. It only keeps the ones of the last week.' }
+  const history = historyOf(shown.key, shown.product, now)
+  const asItIs = monitor ? { inDatadogNow: monitorOf(monitor, now) } : {}
+  if (!group) {
+    const inSlack =
+      slack.state === 'ok' ? 'No message about it arrived in the alert channels in the last week' : { noData: slack.error }
+    return { title: shown.title, ...asItIs, history: await history, inSlack }
+  }
+  const alert = [group.latest, ...group.earlier].find((item) => item.id === id) ?? group.latest
+  const nameOfSlack = (slackId: string) => state.people.find((person) => person.slackId === slackId)?.name ?? null
+  const thread = readOrSay('The thread of an alert', async () => ({
+    of: at(alert.at),
+    ...readThread(await loadThread(alert), nameOfSlack),
+  }))
+  return { ...alertOf(group, state, 'onCall', now), ...asItIs, history: await history, thread: await thread }
 }
 
 function findingOf(finding: Finding, state: OnCallState, groups: AlertGroup[], now: number) {
@@ -217,13 +339,18 @@ export interface PortalData {
 
 /** Everything that the pages show, as text, for who has to answer about it. No emails, because no page shows them. */
 export async function portalData(state: OnCallState, questions: string[], alertId?: string): Promise<PortalData> {
-  const [{ now, slack, results, open, recovered, gaps }, pulls, named] = await Promise.all([
+  const [{ now, slack, errors, monitors, results, open, recovered, gaps }, pulls, named] = await Promise.all([
     loadOverview(PRODUCTS),
     Promise.all(PRODUCTS.map(({ id }) => Promise.all([getOpenPulls(id), getMergedPulls(id), getMergeQueue(id), getRepairs(id)]))),
     pullsIn(questions),
   ])
-  const asked = await alertIn(alertId, slack, state, now)
+  const asked = await alertIn(alertId, slack, { errors, monitors }, state, now)
   const groups = slack.state === 'ok' ? slack.data : []
+  const inSlack = (key: string) => {
+    if (slack.state === 'error') return 'not known, because Slack could not be read'
+    const group = groups.find((item) => ruleOf(item.key) === key)
+    return group ? CARE[careOf(group, state, 'onCall', now).state] : 'no alert this week'
+  }
   const slotNow = (slot: Slot) => {
     const { personId, until, nextId } = current(state, slot, now)
     return { person: nameOf(state, personId), does: ROLE[slot], until: at(until), next: nameOf(state, nextId) }
@@ -251,6 +378,15 @@ export async function portalData(state: OnCallState, questions: string[], alertI
       const list = (items: typeof waiting) => items.map(({ group }) => alertOf(group, state, 'onCall', now))
       return { days: 3, open: list(waiting), closed: list(done) }
     }),
+    openErrorsInSentry: errors
+      ? told(errors, (data) => ({
+          total: data.length,
+          latest: data.slice(0, LISTED_ERRORS).map((error) => ({ ...errorOf(error, now), alertInSlack: inSlack(error.key) })),
+        }))
+      : NOT_CHECKED,
+    monitorsOfDatadogThatAreNotWell: monitors
+      ? told(monitors, (data) => data.map((monitor) => ({ ...monitorOf(monitor, now), alertInSlack: inSlack(monitor.key) })))
+      : NOT_CHECKED,
     products: results.map((result, index) => {
       const { product, health, releases, stage } = result
       const [openPulls, merged, queue, repairs] = pulls[index] as (typeof pulls)[number]

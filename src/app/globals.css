@@ -58,6 +58,7 @@ body {
 h1,
 h2,
 h3,
+h4,
 p,
 ul,
 dl,
@@ -536,7 +537,7 @@ h3 {
   background: linear-gradient(90deg, #fdf3f1, var(--surface) 55%);
 }
 
-.finding-main h3 {
+.finding-main :is(h3, h4) {
   font-size: 15px;
   overflow-wrap: anywhere;
 }
@@ -2019,13 +2020,85 @@ h3 {
   margin-right: 3px;
 }
 
-.alert {
-  grid-template-columns: minmax(0, 1fr) auto 104px;
-  padding-block: 11px;
+/* An error, a monitor or an alert. With Sentry, it has one column more, for the last 14 days. */
+
+.signal {
+  padding-block: 12px;
 }
 
-.alert h3 {
-  font-size: 14px;
+.signal-wide {
+  grid-template-columns: auto minmax(0, 1fr) 132px 170px 104px;
+}
+
+.signal p strong {
+  font-weight: 600;
+}
+
+.signal > .badge {
+  justify-self: start;
+}
+
+.signal > .muted,
+.signal-care {
+  font-size: 13px;
+}
+
+.signal-care {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  color: var(--muted);
+}
+
+/* It asks for something, unlike the notices about what is not known. */
+.notice-next {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+}
+
+.signal-days {
+  display: grid;
+  gap: 3px;
+}
+
+/* It happens as often as always, so it does not ask for attention in red. */
+.strip-calm .strip-bar,
+.strip-calm .strip-hour:hover .strip-bar {
+  background: var(--muted);
+}
+
+.signal-links {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.findings-label {
+  margin-bottom: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:is(.findings, .gaps, .team-note, .notice, .fold) + .findings-label {
+  margin-top: 20px;
+}
+
+.notice + .findings,
+.findings + .notice {
+  margin-top: 6px;
+}
+
+.fold-note {
+  max-width: 760px;
+  margin: 2px 0 8px 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.changes .sub {
+  flex: none;
 }
 
 .section .notice-stale {
@@ -2402,6 +2475,35 @@ h3 {
   margin-top: 26px;
 }
 
+/* So that the last question can go to the top, even while its answer is short. */
+.copilot-turn:last-child {
+  min-height: 100%;
+}
+
+/* What the portal knows about the error, above the answer. */
+.copilot-facts {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.copilot-facts .strip {
+  max-width: none;
+}
+
+.copilot-facts .strip-hour > span {
+  width: 14px;
+}
+
+.copilot-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .copilot-question {
   width: fit-content;
   max-width: 88%;
@@ -2491,6 +2593,24 @@ h3 {
   .with-copilot {
     padding-right: 400px;
   }
+
+  /* The panel already has the days of the error, and the words need the room. */
+  .with-copilot .signal-days {
+    display: none;
+  }
+
+  .with-copilot .signal {
+    grid-template-columns: auto minmax(0, 1fr) 150px;
+  }
+
+  .with-copilot .signal > :is(.icon, .finding-main) {
+    grid-row: 1 / span 2;
+  }
+
+  .with-copilot .signal > :is(.badge, .muted, .signal-care, .signal-links) {
+    grid-column: 3;
+    justify-items: start;
+  }
 }
 
 /* Empty and loading */
@@ -2549,8 +2669,17 @@ h3 {
     justify-self: start;
   }
 
-  .alert {
-    grid-template-columns: minmax(0, 1fr) auto 90px;
+  .signal > :is(.icon, .finding-main) {
+    grid-row: 1 / span 3;
+  }
+
+  .signal > :is(.signal-days, .badge, .muted, .signal-care, .signal-links) {
+    grid-column: 3;
+    justify-items: start;
+  }
+
+  .signal-days:empty {
+    display: none;
   }
 
   .header-inner {
@@ -2781,15 +2910,39 @@ h3 {
     justify-self: start;
   }
 
-  .alert {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+  .signal {
+    gap: 10px 14px;
   }
 
-  .alert > .badge,
-  .alert > .link {
-    grid-column: 1;
+  .signal > :is(.icon, .finding-main) {
+    grid-row: auto;
+  }
+
+  .signal > :is(.badge, .muted, .signal-care, .signal-links) {
+    grid-column: 2;
     justify-self: start;
+  }
+
+  .signal-care {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
+  }
+
+  /* The sentence already has the numbers, and “Explain this” has the days. */
+  .signal-days {
+    display: none;
+  }
+
+  .signal-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+  }
+
+  .changes li:has(.sub) {
+    flex-wrap: wrap;
+    gap: 0 16px;
   }
 
   .finding-steps {

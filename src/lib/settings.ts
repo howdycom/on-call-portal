@@ -10,6 +10,8 @@ const text = z.string().trim().min(1)
 const id = z.string().regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase letters, numbers and hyphens, starting with a letter.')
 const file = z.string().regex(/^[\w.-]+\.ya?ml$/, 'Write the name of the workflow file, such as deploy.yml.')
 const address = z.url({ protocol: /^https?$/, error: 'Write a full address, such as https://example.com.' })
+/** Where a key goes, so never without encryption. */
+const safeAddress = z.url({ protocol: /^https$/, error: 'Write a full address that starts with https://.' })
 /** A page of the portal, or an address outside it. */
 const href = z.union([z.string().startsWith('/'), address], { error: 'Write a page of the portal, such as /health, or a full address.' })
 const slackId = z.string().regex(/^[CG][A-Z0-9]{2,}$/, 'Write the ID of the channel, which starts with C or G.')
@@ -110,6 +112,10 @@ const product = z.strictObject({
   databases: z.strictObject({ project: text, instances: z.array(text).min(1) }).nullable().default(null),
   endpoints: z.array(z.strictObject({ name: text, url: address })).default([]),
   mergeQueue: mergeQueue.nullable().default(null),
+  /** The short names of its projects in Sentry. */
+  sentryProjects: z.array(text).default([]),
+  /** A search of Datadog that finds its production monitors, as in the page of the monitors. */
+  datadogMonitors: text.nullable().default(null),
   /** What the portal cannot read about this product, said wherever it would be shown. */
   missing: text.nullable().default(null),
   /** When a release opens. They follow the schedules of the release workflows, so change both together. */
@@ -117,6 +123,25 @@ const product = z.strictObject({
     .array(z.strictObject({ opensUtcHour: z.int().min(0).max(23), weekdays: z.array(z.int().min(0).max(6)).min(1) }))
     .default([]),
   skipDays: z.array(z.string().regex(/^\d{2}-\d{2}$/, 'Write month-day, such as 12-25.')).default([]),
+})
+
+/** The errors that Sentry has open, read from Sentry itself. */
+const sentry = z.strictObject({
+  organization: id,
+  /** Only the errors of this environment count. With null, the ones of all of them. */
+  environment: text.nullable().default('production'),
+  url: safeAddress.default('https://sentry.io').transform((url) => url.replace(/\/+$/, '')),
+})
+
+/** The monitors of Datadog that fail, read from Datadog itself. */
+const datadog = z.strictObject({
+  site: z
+    .string()
+    .regex(
+      /^(?:(?:[a-z]+\d\.)?datadoghq\.com|datadoghq\.eu|(?:[a-z]+\d\.)?ddog-gov\.com)$/,
+      'Write the site of Datadog, such as datadoghq.com.',
+    )
+    .default('datadoghq.com'),
 })
 
 const link = z.strictObject({ label: text, href })
@@ -189,6 +214,8 @@ const settings = z
       watchedChannels: z.array(z.strictObject({ id: slackId, name: text })).default([]),
       announceChannel: text.default('#general'),
     }),
+    sentry: sentry.nullable().default(null),
+    datadog: datadog.nullable().default(null),
     onCall: z.strictObject({
       /** Turns change on Mondays at this hour. */
       handoverHour: hour.default(9),
@@ -225,6 +252,14 @@ const settings = z
     value.slack.alertChannels.forEach((channel, index) => {
       if (!products.includes(channel.product)) wrong(['slack', 'alertChannels', index, 'product'], `There is no product ${channel.product}.`)
     })
+    value.products.forEach((item, index) => {
+      if (item.sentryProjects.length > 0 && !value.sentry)
+        wrong(['products', index, 'sentryProjects'], 'The part sentry is missing.')
+      if (item.datadogMonitors && !value.datadog) wrong(['products', index, 'datadogMonitors'], 'The part datadog is missing.')
+    })
+    for (const name of repeated(value.products.flatMap((item) => item.sentryProjects))) {
+      wrong(['products'], `The project ${name} of Sentry is twice.`)
+    }
     for (const name of Object.keys(value.guide.runbooks)) {
       if (!products.includes(name)) wrong(['guide', 'runbooks', name], `There is no product ${name}.`)
     }
@@ -244,6 +279,8 @@ const settings = z
 export type Settings = z.infer<typeof settings>
 export type ProductSettings = Settings['products'][number]
 export type QueueSettings = NonNullable<ProductSettings['mergeQueue']>
+export type SentrySettings = NonNullable<Settings['sentry']>
+export type DatadogSettings = NonNullable<Settings['datadog']>
 export type RepairSettings = NonNullable<QueueSettings['repairs']>
 export type ReleaseSettings<Style extends string> = Extract<ProductSettings['release'], { style: Style }>
 

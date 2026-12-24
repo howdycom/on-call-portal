@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { getAllByRole, queryByText } from '@testing-library/dom'
 import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime.js'
 import { test, vi } from 'vitest'
+import { connect } from '../demo/network.mjs'
+import HealthPage from '../src/app/health/page.tsx'
 import OnCallPage from '../src/app/on-call/page.tsx'
 import GuidePage from '../src/app/on-call/guide/page.tsx'
 import SchedulePage from '../src/app/on-call/schedule/page.tsx'
@@ -11,9 +13,13 @@ import { PullsHead } from '../src/components/pulls.tsx'
 import { TIME_ZONE_LABEL } from '../src/lib/config.ts'
 import { WATCHED_CHANNELS } from '../src/lib/on-call/notices.ts'
 import { readOnCall } from '../src/lib/on-call/store.ts'
+import { portalData } from '../src/lib/copilot/data.ts'
+import { getMonitors } from '../src/lib/sources/datadog.ts'
+import { getErrors } from '../src/lib/sources/sentry.ts'
 import { loadDatabases, loadServices, loadTasks } from '../src/lib/sources/gcp.ts'
 import { readScope } from '../src/lib/scope.ts'
 import { loadStage } from '../src/lib/sources/stages.ts'
+import { NOW } from './support/fixtures.ts'
 import { search, serve, wordsOf } from './support/pages.tsx'
 import { answerRoutes } from './support/web.ts'
 
@@ -58,6 +64,16 @@ test('without a merge queue the pull requests start with the open ones, and ther
 
 test('a product without Google Cloud has no services, tasks or databases to read', async () => {
   assert.deepEqual([await loadServices('app'), await loadTasks('app'), await loadDatabases('app')], [null, null, []])
+})
+
+test('without Sentry and Datadog nothing asks them, and the copilot knows that they are not checked', async () => {
+  connect(NOW, () => new Response('', { status: 500 }))
+  assert.deepEqual([await getErrors(), await getMonitors()], [null, null])
+  assert.doesNotMatch(wordsOf(await serve(<HealthPage {...search()} />)), /Sentry|Datadog/)
+  const { now, alert } = await portalData(await readOnCall(), [], 'sentry-1')
+  const { openErrorsInSentry, monitorsOfDatadogThatAreNotWell } = JSON.parse(now)
+  assert.deepEqual([openErrorsInSentry, monitorsOfDatadogThatAreNotWell], Array(2).fill('Not checked by the portal'))
+  assert.match(alert, /noData/)
 })
 
 test('a release opened by hand, without backports, asks only for what exists', async () => {

@@ -22,6 +22,8 @@ locals {
     for name, secret in {
       ANTHROPIC_API_KEY      = var.anthropic_key_secret
       ON_CALL_SLACK_TOKEN    = var.slack_token_secret
+      ON_CALL_SENTRY_TOKEN   = var.sentry_token_secret
+      ON_CALL_DATADOG_TOKEN  = var.datadog_token_secret
       GITHUB_APP_ID          = try(var.github_app_secrets.id, null)
       GITHUB_APP_PRIVATE_KEY = try(var.github_app_secrets.private_key, null)
       GITHUB_TOKEN           = var.github_token_secret
