@@ -293,6 +293,12 @@ test('what could not be read says so, and an old copy says from when it is', asy
   const fresh = JSON.parse((await portalData(state, [])).now)
   assert.equal(fresh.products[0].health.services, 'Not checked by the portal')
   assert.equal(fresh.products[0].health.tasks, 'Not checked by the portal')
+  // The same as in the page: what each repaired one needs, and what became of the others.
+  const [shop, studio] = fresh.products
+  assert.equal(studio.repairedPullRequests, 'No bot repairs its pull requests')
+  const { waitForAPerson, inTheLastDays } = shop.repairedPullRequests.data ?? shop.repairedPullRequests
+  assert.deepEqual(waitForAPerson.map(({ needs }: { needs: string }) => needs), ['Only needs to be read', 'Failed: End-to-end tests', 'Only needs to be read'])
+  assert.equal(inTheLastDays.days, 14)
 
   connect(NOW, (address: string) => (address.includes('slack.com') || address.includes('github.com') ? new Response('', { status: 500 }) : null))
   await refreshScope('status')

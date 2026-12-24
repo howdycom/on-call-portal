@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { productOf } from '../src/lib/config.ts'
-import { inOrder, latestOf, orderReason, pauseOf, placeOf, skipReason, yieldsIn, type ReadyPull } from '../src/lib/merge-queue.ts'
+import { inOrder, latestOf, needOf, orderReason, pauseOf, placeOf, skipReason, yieldsIn, type ReadyPull } from '../src/lib/merge-queue.ts'
 import type { QueueSettings } from '../src/lib/settings.ts'
 import { ago, releaseInfo, stage } from './support/fixtures.ts'
 import { readyPull } from './support/queue.ts'
@@ -81,4 +81,21 @@ test('merges are paused by a lock, or by a release that says so', () => {
   const link = { label: 'Open', url: 'https://pull.test' }
   assert.deepEqual(pauseOf(null, stage({ pausesMerges: true, link })), { ...paused, url: 'https://pull.test' })
   assert.deepEqual([pauseOf(releaseInfo(), stage()), pauseOf(null, null)], [null, null])
+})
+
+test('a repaired pull request says what it needs from a person, and nothing when the queue has it', () => {
+  const HOLD = 'do not merge'
+  const need = (over: Partial<ReadyPull>, hold: string | null = HOLD, rules = RULES) =>
+    needOf(readyPull(1, { labels: hold ? [HOLD] : [], ...over }), rules, hold)
+  assert.equal(need({}), 'Only needs to be read')
+  assert.equal(need({ labels: ['ready to merge', HOLD] }), 'Only needs to be read')
+  assert.equal(need({ failed: ['Tests'] }), 'Failed: Tests')
+  // Also in a queue that gives them their turn, because without the label it does not have it.
+  assert.equal(need({ failed: ['Tests'] }, HOLD, { ...RULES, evictOnRequiredFail: false }), 'Failed: Tests')
+  assert.equal(need({ conflict: true }), 'Merge conflict')
+  assert.equal(need({ reviewDecision: 'CHANGES_REQUESTED', failed: ['Tests'] }), 'Changes requested')
+  assert.equal(need({}, null), 'Needs the label ready to merge')
+  assert.equal(need({ labels: [HOLD] }, null), 'Held by the label do not merge')
+  assert.equal(need({ labels: ['ready to merge'] }, null), null)
+  assert.equal(need({ labels: ['ready to merge'], conflict: true }, null), 'Merge conflict')
 })

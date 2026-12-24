@@ -56,6 +56,16 @@ The portal works out the order with the same rules as the action, so give both t
 | `deprioritizedAuthors` | Whose pull requests go last. Only `dependabot` by default |
 | `blockLabels` | The labels that hold a pull request. `dont merge` and `do not merge` by default |
 | `evictOnRequiredFail` | `true` if the queue passes over a pull request when a check that it needs failed. `false` by default, and then that one gets its turn too |
+| `repairs` | Only if a bot repairs the pull requests that the queue cannot take, such as one that resolves their conflicts. See below |
+
+### Repaired pull requests
+
+With `repairs`, the card of the queue also has the repaired pull requests that wait for a person, with what each one needs, and what became of the ones of the last 14 days. One that is already in the queue is not there. The bot has to put a label on each one that it repairs. With `"repairs": {}`, the labels are the ones by default.
+
+| Field | What it is |
+| --- | --- |
+| `label` | The label of a repaired pull request. `queue repaired` by default |
+| `holdLabel` | The label that the bot leaves when a person has to read the change. `dont merge` by default. It also has to be in `blockLabels` |
 
 ## Releases
 

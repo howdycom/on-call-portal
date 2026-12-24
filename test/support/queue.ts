@@ -83,7 +83,36 @@ export const checkRun = (name: string, conclusion: string | null, over: object =
   ...over,
 })
 
+interface Fixed {
+  labels?: string[]
+  /** Who put each label and when, as [label, hours ago, login]. */
+  put?: [string, number, string | null][]
+  checks?: string | null
+  [field: string]: unknown
+}
+
+/** A pull request that the bot repaired 5 hours ago, and that it holds until somebody reads it. */
+export const repairNode = (
+  number: number,
+  { labels = ['do not merge'], put = [['do not merge', 5, 'bot'], ['queue repaired', 5, 'bot']], checks = 'SUCCESS', ...over }: Fixed = {},
+) => ({
+  number,
+  title: `Change ${number}`,
+  url: `https://github.test/pull/${number}`,
+  state: 'OPEN',
+  isDraft: false,
+  mergeable: 'MERGEABLE',
+  reviewDecision: 'APPROVED',
+  author: { login: 'ana' },
+  labels: { nodes: ['queue repaired', ...labels].map((name) => ({ name })) },
+  timelineItems: { nodes: put.map(([name, hours, login]) => ({ createdAt: ago(hours), actor: login ? { login } : null, label: { name } })) },
+  commits: { nodes: [{ commit: { statusCheckRollup: checks ? { state: checks } : null } }] },
+  ...over,
+})
+
 interface World {
+  /** The ones that the bot repaired. */
+  repaired?: { open?: object[]; closed?: object[] }
   /** The pull requests of each page of the search. */
   pages?: object[][]
   /** The checks of each pull request. The others have none. */
@@ -93,7 +122,7 @@ interface World {
 }
 
 /** GitHub, for the questions of the queue. What it was asked stays in `asked`. */
-export function githubQueue({ pages = [[]], checks = {}, state = '{}', lastMergeAt = ago(1) }: World) {
+export function githubQueue({ pages = [[]], checks = {}, state = '{}', lastMergeAt = ago(1), repaired = {} }: World) {
   const asked: { q?: string; number?: number; after?: string | null; branch?: string }[] = []
   const answer = (address: string, init?: RequestInit): Response | null => {
     if (!address.endsWith('/graphql')) return null
@@ -107,6 +136,11 @@ export function githubQueue({ pages = [[]], checks = {}, state = '{}', lastMerge
           search: { pageInfo: { hasNextPage: index + 1 < pages.length, endCursor: String(index + 1) }, nodes: pages[index] },
         },
       })
+    }
+    if (variables.q?.includes('label:"queue repaired"')) {
+      asked.push(variables)
+      const nodes = (variables.q.includes('is:open') ? repaired.open : repaired.closed) ?? []
+      return Response.json({ data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } })
     }
     if (!query.includes('contexts(')) return null
     asked.push(variables)

@@ -84,6 +84,7 @@ test('a merge queue needs patterns that work, and steps for when it does not mov
   const queue = (over: object) => (copy: Example) => void Object.assign(copy.products[0]?.mergeQueue as object, over)
   assert.match(problem(queue({ tier2TitleRegex: '[#' })), /products\.0\.mergeQueue\.tier2TitleRegex: Write a regular expression/)
   assert.match(problem(queue({ tier1Label: 'bug' })), /products\.0\.mergeQueue: /)
+  assert.match(problem(queue({ repairs: { label: ' ' } })), /products\.0\.mergeQueue\.repairs\.label: /)
   const without = (copy: Example) => void (copy.guide.cases = copy.guide.cases.filter(({ id }) => id !== 'merge-queue'))
   assert.match(problem(without), /The case merge-queue is missing\./)
   const noQueues = changed((copy) => {
@@ -106,7 +107,10 @@ test('a merge queue with nothing written has the defaults of the action', () => 
     deprioritizedAuthors: ['dependabot'],
     blockLabels: ['dont merge', 'do not merge'],
     evictOnRequiredFail: false,
+    repairs: null,
   })
+  const repaired = changed((copy) => void Object.assign(copy.products[0] as object, { mergeQueue: { repairs: {} } }))
+  assert.deepEqual(parseSettings(repaired, 'example').products[0]?.mergeQueue?.repairs, { label: 'queue repaired', holdLabel: 'dont merge' })
 })
 
 test('the calls after hours need hours that make sense, and alerts that exist once', () => {

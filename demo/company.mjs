@@ -47,8 +47,10 @@ const TITLES = {
 
 const READY = 'ready to merge'
 const IN_TURN = 'merge-queue: processing'
+const REPAIRED = 'queue repaired'
+const HOLD = 'do not merge'
 const able = { reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', checks: 'SUCCESS' }
-/** The open pull requests that are in a merge queue, by their place in the list of open ones. */
+/** The open pull requests that are in a merge queue, or that a bot repaired for it, by their place in the list of open ones. */
 const QUEUED = {
   'acme/shop': {
     0: { ...able, queued: true },
@@ -60,6 +62,9 @@ const QUEUED = {
     6: { ...able, queued: true, title: '[SHOP-422] Load the product photos faster' },
     7: { ...able, queued: true, labels: ['checkout'] },
     8: { ...able, queued: true, author: 'dependabot', title: 'Update 6 libraries' },
+    9: { ...able, repairedAt: 52, title: '[SHOP-409] Pay with two cards', labels: [HOLD] },
+    10: { ...able, repairedAt: 27, title: '[SHOP-415] Show the stock of each size', labels: [HOLD], checks: 'FAILURE' },
+    11: { ...able, repairedAt: 6, title: 'Say when a coupon ends', labels: [HOLD] },
   },
   'acme/finder': {
     0: { ...able, queued: true, turnAt: 14, title: '[FND-97] Rank new products higher' },
@@ -258,7 +263,30 @@ export function company(now) {
     }
   }
 
+  /** A pull request that a bot repaired some hours ago. It holds the open ones until somebody reads the change. */
+  const repairNode = (repo, change) => {
+    const { labels = [], repairedAt } = change
+    const put = (name) => ({ createdAt: iso(repairedAt), actor: { login: 'github-actions' }, label: { name } })
+    const all = [...labels, REPAIRED]
+    return {
+      ...pullNode(repo, change),
+      state: change.mergedAt ? 'MERGED' : 'OPEN',
+      labels: { nodes: all.map((name) => ({ name })) },
+      timelineItems: { nodes: all.map(put) },
+    }
+  }
+
+  /** The open ones, or some of the ones that were merged in the last days. */
+  function repairsOf(q) {
+    const repo = q.match(/repo:(\S+)/)[1]
+    const found = q.includes('is:open')
+      ? openChanges[repo].flatMap((change) => (change.repairedAt ? { ...change, repairedAt: now - change.repairedAt * HOUR } : []))
+      : changes[repo].slice(0, 40).flatMap((change, index) => (index % 8 === 3 ? { ...change, repairedAt: change.mergedAt - 5 * HOUR } : []))
+    return { pageInfo: { hasNextPage: false, endCursor: null }, nodes: found.map((change) => repairNode(repo, change)) }
+  }
+
   function search(q) {
+    if (q.includes(`label:"${REPAIRED}"`)) return repairsOf(q)
     const repo = q.match(/repo:(\S+)/)[1]
     const [, from, to] = q.match(/(?:merged|created):(?:>=)?([^.\s<]+)?(?:\.\.)?(?:<=)?(\S+)?/)
     const start = from ? Date.parse(from) : 0

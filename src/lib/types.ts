@@ -168,6 +168,19 @@ export interface MergeQueue {
   url: string
 }
 
+/** One that a bot fixed so that the queue can take it, and what it still needs from a person. */
+export interface RepairedPull extends QueuedPull {
+  repairedAt: string | null
+}
+
+export interface Repairs {
+  product: ProductId
+  /** The open ones that are not in the queue, with the one that waits the longest first. */
+  waiting: RepairedPull[]
+  /** What became of the ones that were repaired in the last days. */
+  recent: { repaired: number; merged: number; closed: number }
+}
+
 export interface MergedPull {
   product: ProductId
   number: number
