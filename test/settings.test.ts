@@ -114,7 +114,7 @@ test('a merge queue with nothing written has the defaults of the action', () => 
     account: 'github-actions',
     label: 'queue repaired',
     holdLabel: 'dont merge',
-    attemptText: 'only automatic attempt for this pull request',
+    attemptText: 'automatic attempt for this pull request',
   })
   const app = changed((copy) => void Object.assign(copy.products[0] as object, { mergeQueue: { repairs: { account: 'acme-repairs[bot]' } } }))
   assert.equal(parseSettings(app, 'example').products[0]?.mergeQueue?.repairs?.account, 'acme-repairs')

@@ -166,7 +166,8 @@ test('only an approval of a person between the repair and the merge says that so
 })
 
 test('the ones that it could not repair are known by what it wrote in the last 14 days', async () => {
-  const words = 'I changed nothing. This was the Only automatic attempt for this pull request.'
+  const words = 'I changed nothing. This was the only Automatic attempt for this pull request.'
+  const stopped = 'My run stopped early and I pushed nothing. I will try once more in a few hours.'
   const { repairs } = await read({
     repaired: {
       tried: [
@@ -175,12 +176,16 @@ test('the ones that it could not repair are known by what it wrote in the last 1
         // It was tried before, and only somebody else wrote in these days. GitHub also finds words that are only alike.
         triedNode([words, 15 * DAY], ['Any news?', 2]),
         triedNode(['An automatic attempt for this', 3]),
+        // Its first run stopped, and then it did not work either.
+        triedNode([stopped, 9], ['I changed nothing. This was the final automatic attempt for this pull request.', 5]),
+        // It still has another attempt.
+        triedNode([stopped, 2]),
         // Somebody quotes the bot, or the account is gone.
         triedNode([`> ${words}`, 3, 'ana'], [words, 2, null]),
       ],
     },
   })
-  assert.deepEqual([repairs.failed, repairs.repaired], [2, 0])
+  assert.deepEqual([repairs.failed, repairs.repaired], [3, 0])
 })
 
 test('a product that nobody repairs asks nothing, and one that fails says why', async () => {
