@@ -1,11 +1,13 @@
 import Link from 'next/link'
-import { AlertSummary } from '../components/alerts.tsx'
+import { isCurrent } from '../components/alerts.tsx'
 import { FindingList } from '../components/findings.tsx'
 import { Team } from '../components/on-call.tsx'
+import { NobodyHas, SignalGaps } from '../components/signals.tsx'
 import { Ago, GapList, PageHead, Section, StateBadge, StatusIcon } from '../components/ui.tsx'
 import { productOf } from '../lib/config.ts'
 import { formatDayClock, plural } from '../lib/format.ts'
 import { whoAmI } from '../lib/on-call/session.ts'
+import { triage } from '../lib/on-call/signals.ts'
 import { readOnCall } from '../lib/on-call/store.ts'
 import { loadOverview } from '../lib/overview.ts'
 import { readScope, type SearchParams } from '../lib/scope.ts'
@@ -66,10 +68,13 @@ function LiveRelease({
 
 export default async function HomePage({ searchParams }: { searchParams: SearchParams }) {
   const { selected, products, query } = await readScope(searchParams)
-  const [state, { now, slack, results, open, recovered, gaps, fresh }] = await Promise.all([readOnCall(), loadOverview(products)])
-  const slackHere =
-    selected && slack.state === 'ok' ? { ...slack, data: slack.data.filter(({ latest }) => latest.product === selected) } : slack
+  const [state, { now, slack, errors, monitors, results, open, recovered, gaps, fresh }] = await Promise.all([
+    readOnCall(),
+    loadOverview(products),
+  ])
   const { person: me } = await whoAmI(state)
+  const { first } = triage({ slack, errors, monitors, findings: open, state, now, product: selected })
+  const allRead = gaps.length === 0 && isCurrent(errors, now) && isCurrent(monitors, now)
 
   return (
     <>
@@ -77,14 +82,19 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
 
       <div className={`bed products products-${results.length}`}>
         {results.map((result) => {
-          const { product, state: standing, releases, stage, missing } = result
+          const { product, state: standing, onlyMonitors, releases, stage, missing } = result
           return (
             <article className="product" key={product.id}>
               <header>
                 <h2>
                   <Link href={`/health?product=${product.id}`}>{product.name}</Link>
                 </h2>
-                <StateBadge state={standing} product={product.id} name={product.name} />
+                <StateBadge
+                  state={standing}
+                  product={product.id}
+                  name={product.name}
+                  href={onlyMonitors ? '/on-call#slack' : undefined}
+                />
               </header>
               <p className="product-plain">{inPlainWords(result)}</p>
               <LiveRelease releases={releases} stage={stage} query={`?product=${product.id}`} now={now} />
@@ -106,22 +116,22 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
       </Section>
 
       <Section title="Needs attention">
-        {open.length === 0 ? (
+        {open.length > 0 ? <FindingList findings={open} state={state} slack={slack} now={now} /> : null}
+        {open.length === 0 && first.length === 0 ? (
           <div className="notice">
-            <StatusIcon tone={gaps.length > 0 ? 'neutral' : 'ok'} />
+            <StatusIcon tone={allRead ? 'ok' : 'neutral'} />
             <div>
-              <strong>{gaps.length > 0 ? 'No problems in what was checked' : 'Nothing needs attention'}</strong>
+              <strong>{allRead ? 'Nothing needs attention' : 'No problems in what was checked'}</strong>
               <p>
-                {gaps.length > 0
-                  ? 'Some parts were not checked. They are listed below.'
-                  : 'Health checks, services, scheduled tasks, databases and releases all look fine.'}
+                {allRead
+                  ? 'Health checks, services, scheduled tasks, databases and releases all look fine.'
+                  : 'Some parts were not checked now. They are listed below.'}
               </p>
             </div>
           </div>
-        ) : (
-          <FindingList findings={open} state={state} slack={slack} now={now} />
-        )}
-        <AlertSummary slack={slackHere} findings={open} state={state} now={now} />
+        ) : null}
+        <NobodyHas first={first} more={open.length > 0} readsSlack={slack.state === 'ok'} now={now} />
+        <SignalGaps slack={slack} errors={errors} monitors={monitors} now={now} />
       </Section>
 
       {recovered.length > 0 ? (

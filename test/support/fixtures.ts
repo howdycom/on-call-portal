@@ -4,6 +4,7 @@ import type { WorkflowRun } from '../../src/lib/sources/github-client.ts'
 import type {
   DatabaseHealth,
   EndpointCheck,
+  FailingMonitor,
   Finding,
   MergedPull,
   OpenPull,
@@ -13,6 +14,7 @@ import type {
   ServiceHealth,
   Snapshot,
   TaskHealth,
+  TrackedError,
 } from '../../src/lib/types.ts'
 
 /** A Tuesday at 11:00 in Buenos Aires. */
@@ -194,6 +196,41 @@ export const alert = (over: Partial<SlackAlert> = {}): SlackAlert => ({
 export const group = (over: Partial<SlackAlert> = {}, times = 1): AlertGroup => {
   const latest = alert(over)
   return { key: latest.key, latest, earlier: [], times }
+}
+
+/** An error that came back a week ago and nobody took. */
+export const trackedError = (over: Partial<TrackedError> = {}): TrackedError => ({
+  key: 'sentry-1',
+  product: 'shop',
+  name: 'SHOP-21J',
+  title: 'The coupon is applied twice',
+  place: '/checkout',
+  state: 'back',
+  firstSeen: ago(51 * 24),
+  lastSeen: ago(0.2),
+  total: 410,
+  days: [1, 0, 2, 0, 0, 3, 0, 8, 14, 19, 23, 31, 33, 14],
+  last24Hours: 31,
+  people: 18,
+  url: 'https://sentry.test/1',
+  ...over,
+})
+
+/** Everything that it watches is as bad. For another case, `monitorWith`. */
+export const failingMonitor = (over: Partial<Omit<FailingMonitor, 'watched'>> = {}): FailingMonitor => {
+  const monitor = {
+    key: 'datadog-1',
+    product: 'finder' as const,
+    title: 'Search takes longer than 3 seconds',
+    state: 'failing' as const,
+    parts: [],
+    since: ago(2),
+    url: 'https://datadog.test/1',
+    ...over,
+  }
+  const { state, since } = monitor
+  const parts = monitor.parts.length > 0 ? monitor.parts : [null]
+  return { ...monitor, watched: parts.map((part) => ({ part, state, since })) }
 }
 
 export const mergedPull = (over: Partial<MergedPull> = {}): MergedPull => ({

@@ -70,7 +70,25 @@ pbpaste | tr -d '\n' | gcloud secrets create on-call-portal-twilio-secret --data
 
 Write what calls in `onCall.calls` of your [configuration](configuration.md#on-call), and publish with `twilio_secrets` and `twilio_from`. Each person adds their phone in Schedule and chooses “Call me to try it”. When it has worked for everybody, set `phone_calls = true` and publish again.
 
-## 6. Your values
+## 6. Sentry and Datadog
+
+This is optional. Without it, the portal only knows what Sentry and Datadog write in Slack. You can connect only one of them.
+
+In Sentry, create an internal integration in **Settings → Developer Settings**, with **Issue & Event: Read** and nothing else. Copy its token, and store it:
+
+```bash
+pbpaste | tr -d '\n' | gcloud secrets create on-call-portal-sentry-token --data-file=- --project=acme-tools
+```
+
+In Datadog, create a service account in **Organization Settings → Service Accounts**, and an access token for it with only the scopes `monitors_read` and `events_read`. Store it too:
+
+```bash
+pbpaste | tr -d '\n' | gcloud secrets create on-call-portal-datadog-token --data-file=- --project=acme-tools
+```
+
+Write what belongs to each product in your [configuration](configuration.md#sentry-and-datadog), and publish with `sentry_token_secret` and `datadog_token_secret`. What the portal reads is in [SECURITY.md](../SECURITY.md).
+
+## 7. Your values
 
 ```bash
 cp terraform/example.tfvars terraform/portal.tfvars
@@ -89,7 +107,7 @@ terraform {
 }
 ```
 
-## 7. Publish it
+## 8. Publish it
 
 ```bash
 gcloud auth application-default login

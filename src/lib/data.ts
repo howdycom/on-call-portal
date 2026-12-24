@@ -1,10 +1,12 @@
 import { cached } from './cache.ts'
 import { PRODUCTS, TTL } from './config.ts'
+import { getMonitors } from './sources/datadog.ts'
 import { loadDatabases, loadEndpoints, loadServices, loadTasks } from './sources/gcp.ts'
 import { loadMergedPulls, loadOpenPulls, loadReleases } from './sources/github.ts'
 import { getMergeQueue } from './sources/merge-queue.ts'
 import { lookUpPull } from './sources/pull-lookup.ts'
 import { getRepairs } from './sources/repairs.ts'
+import { getErrors } from './sources/sentry.ts'
 import { loadAlerts } from './sources/slack.ts'
 import { loadStage } from './sources/stages.ts'
 import type { ProductId, PullAnswer, Snapshot } from './types.ts'
@@ -54,7 +56,7 @@ export type Scope = (typeof SCOPES)[number]
 export async function refreshScope(scope: Scope): Promise<void> {
   const force = { force: true }
   await Promise.all([
-    ...(scope === 'status' ? [getAlerts(force)] : []),
+    ...(scope === 'status' ? [getAlerts(force), getErrors(force), getMonitors(force)] : []),
     ...PRODUCTS.flatMap(({ id }): Promise<unknown>[] => {
       if (scope === 'health') return [getHealth(id, force)]
       if (scope === 'releases') return [getReleases(id, force), getStage(id, force)]
@@ -77,6 +79,8 @@ export async function refreshScope(scope: Scope): Promise<void> {
 export async function warmUp(): Promise<void> {
   await Promise.all([
     getAlerts(),
+    getErrors(),
+    getMonitors(),
     ...PRODUCTS.flatMap(({ id }): Promise<unknown>[] => [
       getHealth(id),
       getReleases(id),

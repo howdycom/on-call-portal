@@ -35,10 +35,16 @@ test('a thread says who wrote each reply and when, with people by their name', (
   )
 })
 
+const UUID = '3f2b8c1e-9d47-4a56-8e0b-7c1d2f3a4b5c'
+
 test('emails, phones and long ids do not go along, and technical names do', () => {
   assert.equal(wordsOf('Ask <mailto:lee@client.example|lee@client.example> or lee@client.example'), 'Ask … or …')
   assert.equal(wordsOf('Call <tel:+15550100142|+1 555 010 0142>'), 'Call …')
   assert.equal(wordsOf('Account 0015g00000AbCdEFGH, `rec_0a1b2c3d4e5f6a7b` ran for 9 hours'), 'Account …, `rec_0a1b2c3d4e5f6a7b` ran for 9 hours')
+  assert.equal(
+    wordsOf(`POST /customers/${UUID}/invoices failed for ${UUID}, and /v2/orders/48213?email=lee too, 24/7`),
+    'POST /customers/…/invoices failed for …, and /v2/orders/… too, 24/7',
+  )
 })
 
 test('only the links to our repositories and to the alert in its own tool stay', () => {

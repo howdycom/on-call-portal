@@ -240,3 +240,51 @@ export interface Finding {
   /** What that part does for people. */
   does?: string | null
 }
+
+/** What Sentry says about an error: new, back after somebody closed it, happening more than usual, or known for a while. */
+export type ErrorState = 'new' | 'back' | 'growing' | 'known'
+
+/** An error that is open in Sentry. Its key is the one of its alert in Slack. */
+export interface TrackedError {
+  key: string
+  product: ProductId
+  /** The short name that Sentry gives to it. */
+  name: string
+  title: string
+  /** The page or the function where it happens, if Sentry knows. */
+  place: string | null
+  state: ErrorState
+  firstSeen: string
+  lastSeen: string
+  total: number
+  /** How many times each day, for the last 14, with today at the end. */
+  days: number[]
+  last24Hours: number
+  /** How many people it reached in the last 14 days. Zero can also mean that the product does not tell Sentry who they are. */
+  people: number
+  url: string
+}
+
+/** Without data, nobody knows if what it watches is well. */
+export type MonitorState = 'failing' | 'warning' | 'noData'
+
+/** One of the things that a monitor watches, when it is not well. Without a part, it is the whole monitor. */
+export interface Watched {
+  part: string | null
+  state: MonitorState
+  since: string | null
+}
+
+/** A monitor of Datadog that does not say that everything is well. Its key is the beginning of the one of its alerts in Slack. */
+export interface FailingMonitor {
+  key: string
+  product: ProductId
+  title: string
+  state: MonitorState
+  /** Which ones fail, when it watches several. */
+  parts: string[]
+  since: string | null
+  url: string
+  /** Everything that is not well, also what is not as bad as the worst. */
+  watched: Watched[]
+}

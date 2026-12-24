@@ -16,6 +16,7 @@ const rowOf = (page: HTMLElement, name: string) => wordsOf(getByRole(page, 'link
 test('when all is well, each part says so and the rest is one click away', async () => {
   portalKnows()
   const page = await serve(<HealthPage {...search({ product: 'studio' })} />)
+  assert.match(wordsOf(page), /What Sentry and Datadog say is in On call\./)
   assert.deepEqual(titles(page), ['Health checks', 'Services', 'Scheduled tasks', 'Databases'])
   assert.match(wordsOf(under(page, 'Health checks')), /WebStudioAnswering/)
   assert.match(wordsOf(under(page, 'Services')), /No service needs a look\.See 1 service with few or no errors/)

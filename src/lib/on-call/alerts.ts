@@ -32,6 +32,14 @@ export interface AlertChannel extends SlackChannel {
 /** The channels where alerts arrive. */
 export const ALERT_CHANNELS: AlertChannel[] = SETTINGS.slack.alertChannels
 
+/** Where to say something about a product that has no alert to react to. The last channel of a product is the least urgent one. */
+export function channelFor(product: ProductId): { name: string; url: string | null } {
+  const channel = ALERT_CHANNELS.findLast((item) => item.product === product)
+  return channel
+    ? { name: channel.name, url: `${SLACK_URL}/archives/${channel.id}` }
+    : { name: SETTINGS.slack.announceChannel, url: null }
+}
+
 export interface SlackAlert {
   id: string
   /** The same for every message about one problem. */
@@ -84,14 +92,27 @@ const GOOD_NEWS = /^\s*:(white_check_mark|large_green_circle|tada|rocket):/
 const TITLE_LENGTH = 90
 const OUR_HOSTS = new Set(PRODUCTS.flatMap(({ endpoints }) => endpoints.map(({ url }) => new URL(url).host)))
 
+/** The long ids of clients and people, as Salesforce and most databases write them. */
+export const LONG_ID = /\b(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|(?=\w*\d)[A-Za-z0-9]{15,18})\b/gi
+/** A route inside a text. The “24/7” of a sentence is not one. */
+export const ROUTE = /(?<!\w)\/\S+/g
+
+/**
+ * Where something happens, without who it happened to: a piece of the route with a number is an id, except a version such as
+ * “v2”, and the “POST%20” that Sentry writes in some.
+ */
+export const withoutIds = (route: string) =>
+  route.replace(/[?#][^\s=]*=\S*/g, '').replace(/(?<=\/)(?!(?:v\d+|[A-Z]+%20)(?![\w.%-]))[^\s/]*\d[^\s/]*/g, '…')
+
 /** Clients and people can be inside the text of an error, and nobody needs them to know who is on it. */
 const withoutPrivate = (text: string) =>
   text
     .replace(/<(?:mailto:|https?:)[^>]*>|https?:\/\/\S+|[\w.+-]+@[\w-]+\.[\w.-]+/g, '…')
     .replace(/"[^"]*"|“[^”]*”/g, '…')
-    .replace(/\b(?=\w*\d)[A-Za-z0-9]{15,18}\b/g, '…')
+    .replace(LONG_ID, '…')
+    .replace(ROUTE, withoutIds)
 
-const lineOf = (text: string) =>
+export const lineOf = (text: string) =>
   withoutPrivate(decode(text))
     .replace(/:[a-z0-9_+-]+:/g, '')
     .replace(/[*`]/g, '')
@@ -99,7 +120,7 @@ const lineOf = (text: string) =>
     .trim()
 
 /** The first sentence, because the rest of an error is often about one client. */
-function shortTitle(text: string): string {
+export function shortTitle(text: string): string {
   const line = lineOf(text).replace(/^(Problem|Error): (?=\S)/, '')
   const sentence = (line.split(/(?<=[a-z)…])[.:] /)[0] as string).replace(/[.:]$/, '')
   return sentence.length > TITLE_LENGTH ? `${sentence.slice(0, TITLE_LENGTH - 1).trimEnd()}…` : sentence
@@ -114,6 +135,9 @@ const monitorKey = (id: string, title: string) =>
 
 /** What the configuration calls the alert of a key. For Datadog it is the monitor, with everything that it watches. */
 export const ruleOf = (key: string): string => key.match(/^datadog-\d+/)?.[0] ?? key
+
+/** The name of a monitor without what is in brackets at the beginning. Never cut, because which app it is can be at the end. */
+export const monitorTitle = (name: string) => lineOf(name.replace(/^(?:\s*\[[^\]]*\])+\s*/, ''))
 
 function describe(text: string, sender: string): Pick<SlackAlert, 'key' | 'source' | 'title' | 'recovered' | 'warning'> | null {
   const sentry = text.match(SENTRY)
@@ -130,8 +154,7 @@ function describe(text: string, sender: string): Pick<SlackAlert, 'key' | 'sourc
     return {
       key: monitorKey(id, title),
       source: 'Datadog',
-      // Never cut, because which app it is can be at the end.
-      title: lineOf(title.replace(/^\s*\[[^\]]*\]\s*/, '')),
+      title: monitorTitle(title),
       recovered: state === 'Recovered',
       warning: /^(?:Re-)?Warn/.test(state),
     }
@@ -236,7 +259,8 @@ export function alertAbout({ kind, part, url }: Finding, groups: AlertGroup[]): 
   return groups.find((group) => !group.latest.recovered && matches(group)) ?? null
 }
 
-const LISTED_DAYS = 3
+/** How long an alert that nobody closed stays on the pages. */
+export const LISTED_DAYS = 3
 const ORDER: Record<Care['state'], number> = { waiting: 0, other: 1, onIt: 2, done: 3 }
 
 /** The alerts of the last days that are not about something the portal already shows, with the ones nobody took first. */

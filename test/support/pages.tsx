@@ -1,4 +1,5 @@
 import { getByRole } from '@testing-library/dom'
+import { rmSync } from 'node:fs'
 import type { ReactNode } from 'react'
 import { prerender } from 'react-dom/static'
 import { vi } from 'vitest'
@@ -33,14 +34,27 @@ interface Known {
   email: string | null
 }
 
+/** Leaves the portal without a copy of what it read, in memory or in the folder of the test. */
+export function forget() {
+  ;(globalThis as { __portalCache?: Map<string, unknown> }).__portalCache?.clear()
+  rmSync('.cache', { recursive: true, force: true })
+}
+
 /** The file that calls this has to mock the data, the schedule and the session, so nothing real is read. */
 export function portalKnows(known: Partial<Known> = {}) {
   const state = known.state ?? team()
   const email = known.email === undefined ? 'beto@acme.test' : known.email
   vi.spyOn(Date, 'now').mockReturnValue(NOW)
-  // The merge queue is read for real, from the made-up company of the demo.
+  // The merge queue is read for real, from the made-up company of the demo. So are Sentry and Datadog, which have nothing open.
   vi.stubEnv('GITHUB_TOKEN', 'token')
-  connect(NOW)
+  vi.stubEnv('ON_CALL_SENTRY_TOKEN', 'token')
+  vi.stubEnv('ON_CALL_DATADOG_TOKEN', 'token')
+  forget()
+  connect(NOW, (address: string) => {
+    const { host } = new URL(address)
+    if (host === 'sentry.io') return Response.json([])
+    return host === 'api.datadoghq.com' ? Response.json({ groups: [], metadata: { page_count: 1 } }) : null
+  })
   vi.mocked(getHealth).mockImplementation(async (id) => known.health?.(id) ?? health())
   vi.mocked(getReleases).mockImplementation(async (id) => known.releases?.(id) ?? ok(releaseInfo({ product: id })))
   vi.mocked(getStage).mockImplementation(async (id) => known.stage?.(id) ?? ok(stage({ product: id })))

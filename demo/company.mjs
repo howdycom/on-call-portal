@@ -1,4 +1,4 @@
-// A made-up company, Acme, in the words of GitHub, Google Cloud and Slack. It is the one of config/example.json. Everything is
+// A made-up company, Acme, in the words of GitHub, Google Cloud, Slack, Sentry and Datadog. It is the one of config/example.json. Everything is
 // worked out from the time at which the demo starts, so it always looks like today.
 import { createHash } from 'node:crypto'
 
@@ -576,7 +576,230 @@ export function company(now) {
     return { ok: true, messages: [message, ...replies] }
   }
 
-  return { github, google, slack }
+  /**
+   * The open errors. The first number of each list of days is the oldest one, and the last hours are the ones of the last 24.
+   * What the list does not say is how Sentry leaves it: a level, a page of its own and how many times since it exists.
+   */
+  const errors = [
+    {
+      id: '5501',
+      shortId: 'SHOP-WEB-3F',
+      project: 'shop-web',
+      title: 'TypeError: The cart could not be saved because the address is empty',
+      culprit: '/cart/save',
+      substatus: 'new',
+      days: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9],
+      last: 9,
+      users: 6,
+      seen: 24,
+      minutes: 3,
+    },
+    {
+      id: '5312',
+      shortId: 'SHOP-ADMIN-21',
+      project: 'shop-admin',
+      title: 'Error: The order list draws itself again without end',
+      culprit: '/orders/:id/edit',
+      substatus: 'ongoing',
+      days: [6, 11, 9, 2, 0, 14, 21, 18, 12, 3, 1, 26, 34, 31],
+      last: 47,
+      users: 4,
+      seen: 49 * 24 * 60,
+      minutes: 12,
+      before: 240,
+    },
+    {
+      id: '5177',
+      shortId: 'STUDIO-8K',
+      project: 'studio',
+      title: 'UploadError: The last part of the video did not arrive',
+      culprit: 'POST /api/uploads/:id/finish',
+      substatus: 'regressed',
+      days: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 8],
+      last: 11,
+      users: 5,
+      seen: 80 * 24 * 60,
+      minutes: 41,
+      before: 65,
+      resolved: 20 * 24 * 60,
+      back: 27 * 60,
+    },
+    {
+      id: '5420',
+      shortId: 'FINDER-2C',
+      project: 'finder',
+      title: 'TimeoutError: The price service did not answer in 5 seconds',
+      culprit: 'search.prices',
+      substatus: 'escalating',
+      days: [2, 1, 3, 2, 0, 1, 2, 4, 2, 3, 1, 2, 19, 58],
+      last: 71,
+      users: 0,
+      seen: 33 * 24 * 60,
+      minutes: 2,
+      before: 30,
+    },
+    {
+      id: '5204',
+      shortId: 'SHOP-WEB-1A',
+      project: 'shop-web',
+      title: 'HTTP 403 GET /api/orders/:id',
+      culprit: null,
+      substatus: 'ongoing',
+      days: [1, 0, 2, 1, 0, 0, 1, 1, 0, 2, 0, 1, 0, 1],
+      last: 1,
+      users: 0,
+      seen: 120 * 24 * 60,
+      minutes: 300,
+      before: 88,
+    },
+    {
+      id: '5230',
+      shortId: 'SHOP-WEB-1D',
+      project: 'shop-web',
+      title: 'ChunkLoadError: Loading a part of the page failed',
+      culprit: '/products/:id',
+      substatus: 'ongoing',
+      days: [0, 1, 0, 0, 1, 0, 0, 2, 0, 0, 1, 0, 0, 0],
+      last: 0,
+      users: 3,
+      seen: 100 * 24 * 60,
+      minutes: 3 * 24 * 60,
+      before: 41,
+    },
+    {
+      id: '5388',
+      shortId: 'STUDIO-7B',
+      project: 'studio',
+      title: 'LoadError: The small picture of a video could not be loaded',
+      culprit: '/projects/:id',
+      substatus: 'ongoing',
+      days: [15, 18, 17, 16, 19, 18, 16, 17, 20, 18, 19, 17, 21, 14],
+      last: 19,
+      users: 0,
+      seen: 60 * 24 * 60,
+      minutes: 40,
+      before: 610,
+    },
+    {
+      id: '5391',
+      shortId: 'FINDER-1Z',
+      project: 'finder',
+      title: 'ValueError: The search has only spaces',
+      culprit: 'search.parse',
+      substatus: 'ongoing',
+      days: [0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+      last: 1,
+      users: 0,
+      seen: 45 * 24 * 60,
+      minutes: 20 * 60,
+      before: 6,
+    },
+  ]
+  const ago = (minutes) => iso(now - minutes * MINUTE)
+  const total = (counts) => counts.reduce((sum, count) => sum + count, 0)
+  const issue = ({ id, shortId, project, title, culprit, substatus, days, last, users, seen, minutes, before = 0 }, period) => ({
+    id,
+    shortId,
+    title,
+    culprit,
+    level: 'error',
+    status: 'unresolved',
+    substatus,
+    permalink: `https://acme.sentry.io/issues/${id}/`,
+    project: { slug: project },
+    count: String(period === '24h' ? last : total(days)),
+    userCount: users,
+    firstSeen: ago(seen),
+    lastSeen: ago(minutes),
+    lifetime: { count: String(before + total(days)), firstSeen: ago(seen), lastSeen: ago(minutes) },
+    stats: {
+      '14d': days.map((count, day) => [Math.floor((now - (13 - day) * DAY) / 1000), count]),
+      '24h': Array.from({ length: 24 }, (_, hour) => [
+        Math.floor((now - (23 - hour) * HOUR) / 1000),
+        hour === 23 - Math.floor(minutes / 60) ? last : 0,
+      ]),
+    },
+  })
+
+  /** The open errors of a period, or one of them with its history. */
+  const sentry = (pathname, query) => {
+    const [, id] = pathname.match(/^\/api\/0\/organizations\/acme\/issues\/(\d*)\/?$/) ?? []
+    if (id === undefined) return null
+    if (id === '') {
+      const period = query.get('groupStatsPeriod')
+      const since = period === '24h' ? 24 * 60 : 14 * 24 * 60
+      return errors
+        .filter(({ project, minutes }) => query.getAll('project').includes(project) && minutes < since)
+        .map((error) => issue(error, period))
+    }
+    const error = errors.find((one) => one.id === id)
+    if (!error) return null
+    const { stats, ...rest } = issue(error)
+    const change = (type, minutes) => (minutes ? [{ type, dateCreated: ago(minutes) }] : [])
+    return {
+      ...rest,
+      stats: { '24h': stats['24h'], '30d': stats['14d'] },
+      firstRelease: { shortVersion: `${error.project}@4.18.0` },
+      lastRelease: { shortVersion: `${error.project}@4.31.2` },
+      activity: [
+        ...change('set_regression', error.back),
+        ...change('set_resolved', error.resolved),
+        ...change('first_seen', error.seen),
+      ],
+    }
+  }
+
+  const seconds = (minutes) => Math.floor((now - minutes * MINUTE) / 1000)
+  const group = (id, name, team, status, minutes, watches = '*') => ({
+    team,
+    monitor_id: id,
+    monitor_name: name,
+    group: watches,
+    group_tags: [watches],
+    status,
+    last_triggered_ts: seconds(minutes),
+    last_nodata_ts: status === 'No Data' ? seconds(minutes) : 0,
+  })
+  const monitors = [
+    group(8801, '[Shop] Payments take longer than 5 seconds', 'shop', 'Alert', 190),
+    group(8802, '[Studio] studio-export-license keeps failing', 'studio', 'Alert', 205),
+    group(8807, '[Finder] Searches wait in line for more than 2 minutes', 'finder', 'Alert', 52, 'queue:prices'),
+    group(8810, '[Studio] The nightly backup finished', 'studio', 'No Data', 31 * 60),
+  ]
+  const alarms = {
+    8801: [
+      ['error', 190],
+      ['ok', 3 * 24 * 60],
+      ['error', 3 * 24 * 60 + 25],
+    ],
+    8807: [
+      ['error', 52],
+      ['ok', 26 * 60],
+      ['error', 26 * 60 + 18],
+      ['ok', 50 * 60],
+      ['error', 50 * 60 + 11],
+    ],
+  }
+
+  /** The monitors that are not well, or what happened with one of them. */
+  const datadog = (pathname, query, body) => {
+    if (pathname === '/api/v1/monitor/groups/search') {
+      const groups = monitors
+        .filter(({ team }) => query.get('query').includes(`team:${team} `))
+        .map(({ team: _team, ...rest }) => rest)
+      return { groups, metadata: { page: 0, page_count: 1, per_page: 100, total_count: groups.length } }
+    }
+    if (pathname !== '/api/v2/events/search') return null
+    const [, id] = body.filter.query.match(/@monitor\.id:(\d+)/)
+    const parts = monitors.filter((monitor) => String(monitor.monitor_id) === id).map((monitor) => monitor.group)
+    return {
+      data: (alarms[id] ?? []).map(([status, minutes]) => ({
+        attributes: { timestamp: ago(minutes), attributes: { status, monitor_groups: parts } },
+      })),
+    }
+  }
+
+  return { github, google, slack, sentry, datadog }
 }
 
 /** The team of the demo, with the turns of the coming weeks already confirmed. */

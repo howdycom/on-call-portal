@@ -1,6 +1,6 @@
 import { PRODUCTS } from '../config.ts'
 import { formatDayClock } from '../format.ts'
-import { decode, textOf, type SlackHistoryMessage } from './alerts.ts'
+import { decode, LONG_ID, ROUTE, textOf, withoutIds, type SlackHistoryMessage } from './alerts.ts'
 
 /** An alert as Slack has it, followed by the replies of its thread. */
 export type Thread = [SlackHistoryMessage, ...SlackHistoryMessage[]]
@@ -28,9 +28,9 @@ function linkOf(address: string): string | null {
 const SPECIAL = /<([^<>|]+)(?:\|([^<>]*))?>/g
 /** A label that is only the address again. */
 const ADDRESS = /^\S*\.\S+\/\S*$/
-const PRIVATE = /(https?:\/\/[^\s<>|()"`]*)|[\w.+-]+@[\w-]+\.[\w.-]+|\b(?=\w*\d)[A-Za-z0-9]{15,18}\b/g
+const PRIVATE = new RegExp(`(https?://[^\\s<>|()"\`]*)|[\\w.+-]+@[\\w-]+\\.[\\w.-]+|${LONG_ID.source}|(${ROUTE.source})`, 'gi')
 
-/** A message as somebody would read it, without emails, phones, long ids or addresses that are not ours. */
+/** A message as somebody would read it, without emails, phones, ids or addresses that are not ours. */
 function readable(text: string, nameOf: NameOf, links: Set<string>): string {
   const plain = decode(
     text.replace(SPECIAL, (_whole, target: string, label = '') => {
@@ -39,7 +39,8 @@ function readable(text: string, nameOf: NameOf, links: Set<string>): string {
       return /^https?:/.test(target) ? `${ADDRESS.test(label) ? '' : label} ${target} ` : label
     }),
   )
-    .replace(PRIVATE, (_whole, address?: string) => {
+    .replace(PRIVATE, (_whole, address?: string, route?: string) => {
+      if (route) return withoutIds(route)
       const link = address ? linkOf(address) : null
       if (link) links.add(link)
       return link ?? '…'

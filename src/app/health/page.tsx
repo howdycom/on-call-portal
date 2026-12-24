@@ -1,10 +1,11 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { Fragment, type ReactNode } from 'react'
 import { ErrorStrip, Meter } from '../../components/charts.tsx'
 import { Ago, Badge, Out, PageHead, Section, StatusIcon, Unavailable } from '../../components/ui.tsx'
-import { productOf, THRESHOLDS, TIME_ZONE_LABEL } from '../../lib/config.ts'
+import { DIRECT_SOURCES, productOf, THRESHOLDS, TIME_ZONE_LABEL } from '../../lib/config.ts'
 import { getHealth, type ProductHealth } from '../../lib/data.ts'
-import { describeSchedule, formatNumber, formatPercent, plural } from '../../lib/format.ts'
+import { describeSchedule, formatNumber, formatPercent, list, plural } from '../../lib/format.ts'
 import { freshness, readScope, type SearchParams } from '../../lib/scope.ts'
 import { databaseFindings, errorFinding, taskFinding } from '../../lib/status.ts'
 import type { ProductId, ServiceHealth, Snapshot, TaskHealth } from '../../lib/types.ts'
@@ -309,7 +310,17 @@ export default async function HealthPage({ searchParams }: { searchParams: Searc
   return (
     <>
       <PageHead title="Health" scope="health" fresh={freshness(loaded.flatMap(({ health }) => Object.values(health)))} now={now}>
-        Everything the portal checks in production. What needs a look comes first.
+        What the portal checks by itself in production. What needs a look comes first.
+        {DIRECT_SOURCES.length > 0 ? (
+          <>
+            {' '}
+            What {list(DIRECT_SOURCES)} say is in{' '}
+            <Link href="/on-call#slack" className="link">
+              On call
+            </Link>
+            .
+          </>
+        ) : null}
       </PageHead>
       {ordered.map(({ key, body }) => (
         <Fragment key={key}>{body}</Fragment>

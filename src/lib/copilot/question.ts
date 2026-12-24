@@ -8,7 +8,12 @@ const question = z.string().trim().min(1).max(MAX_QUESTION)
 const schema = z.strictObject({
   page: z.string().startsWith('/').max(300),
   question,
-  alert: z.string().max(60).regex(/^[A-Z0-9]+-\d+\.\d+$/).optional(),
+  // A message in Slack, or what Sentry or Datadog call it.
+  alert: z
+    .string()
+    .max(60)
+    .regex(/^(?:[A-Z0-9]+-\d+\.\d+|(?:sentry|datadog)-\d+)$/)
+    .optional(),
   earlier: z.array(z.strictObject({ question, answer: z.string().trim().min(1).max(MAX_ANSWER) })).max(MAX_EARLIER),
 })
 

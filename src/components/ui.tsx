@@ -34,15 +34,26 @@ export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
 }
 
 /** The state of a product. When there is something to see about it, it goes there. */
-export function StateBadge({ state, product, name }: { state: ProductState; product: ProductId; name: string }) {
+export function StateBadge({
+  state,
+  product,
+  name,
+  href,
+}: {
+  state: ProductState
+  product: ProductId
+  name: string
+  /** When what there is to see is in another page. */
+  href?: string
+}) {
   const { tone, label, anchor } = STATES[state]
   if (!anchor) return <Badge tone={tone}>{label}</Badge>
   return (
-    <a href={`#${anchorOf(anchor, product)}`} className="badge-link">
+    <a href={href ?? `#${anchorOf(anchor, product)}`} className="badge-link">
       <Badge tone={tone}>
         {label}
         <span className="sr-only"> in {name}: go to it</span>
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true" transform={href && 'rotate(-90)'}>
           <path d="M5 1.5v7M2 5.7l3 2.8 3-2.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </Badge>
@@ -69,9 +80,20 @@ export function Ago({ time, now }: { time: string | number; now: number }) {
   )
 }
 
-export function Out({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+export function Out({
+  href,
+  children,
+  className,
+  label,
+}: {
+  href: string
+  children: ReactNode
+  className?: string
+  /** For who hears the page, when several links say the same. */
+  label?: string
+}) {
   return (
-    <a href={href} target="_blank" rel="noreferrer" className={className ?? 'link'}>
+    <a href={href} target="_blank" rel="noreferrer" className={className ?? 'link'} aria-label={label}>
       {children}
     </a>
   )
@@ -160,7 +182,7 @@ export function Section({
   children,
 }: {
   id?: string
-  title: string
+  title: ReactNode
   note?: ReactNode
   aside?: ReactNode
   children: ReactNode

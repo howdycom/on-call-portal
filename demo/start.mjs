@@ -30,6 +30,8 @@ const portal = spawn(
       PORTAL_CONFIG: path.join(root, 'config/example.json'),
       GITHUB_TOKEN: 'demo',
       ON_CALL_SLACK_TOKEN: 'demo',
+      ON_CALL_SENTRY_TOKEN: 'demo',
+      ON_CALL_DATADOG_TOKEN: 'demo',
       // Empty, or Next takes the one in the .env of this folder. The copilot needs Claude, which the demo does not reach.
       ANTHROPIC_API_KEY: '',
       ON_CALL_CALLS: '',

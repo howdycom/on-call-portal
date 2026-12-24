@@ -19,7 +19,7 @@ after(() => {
   rmSync(folder, { recursive: true, force: true })
 })
 
-const { PRODUCTS } = await import('../src/lib/config.ts')
+const { PRODUCTS, SETTINGS } = await import('../src/lib/config.ts')
 const github = await import('../src/lib/sources/github.ts')
 const google = await import('../src/lib/sources/gcp.ts')
 const { loadMergeQueue } = await import('../src/lib/sources/merge-queue.ts')
@@ -27,6 +27,8 @@ const { getRepairs } = await import('../src/lib/sources/repairs.ts')
 const { decisionTime, loadStage } = await import('../src/lib/sources/stages.ts')
 const { lookUpPull } = await import('../src/lib/sources/pull-lookup.ts')
 const { loadAlerts } = await import('../src/lib/sources/slack.ts')
+const { loadError, loadErrors } = await import('../src/lib/sources/sentry.ts')
+const { loadMonitorChanges, loadMonitors } = await import('../src/lib/sources/datadog.ts')
 const { googleAccount } = await import('../src/lib/tokens.ts')
 
 test('every product has releases, open and merged pull requests, and a stage', async () => {
@@ -100,6 +102,31 @@ test('Slack has alerts, and the person using it is in the team', async () => {
   const { people } = schedule('2026-12-21')
   assert.equal(people.find((person) => person.email === 'ada@example.com')?.name, 'Ada Reyes')
   assert.equal(await googleAccount(), 'ada@example.com')
+})
+
+test('Sentry and Datadog have more than Slack, and each one can say what happened before', async () => {
+  const errors = await loadErrors(SETTINGS.sentry, 'demo')
+  assert.deepEqual(
+    errors.map(({ state }) => state),
+    ['new', 'known', 'back', 'growing', 'known', 'known', 'known', 'known'],
+  )
+  assert.ok(errors.every(({ days, url }) => days.length === 14 && url.startsWith('https://acme.sentry.io/issues/')))
+  const back = await loadError(SETTINGS.sentry, 'sentry-5177', 'studio', 'demo')
+  assert.deepEqual(
+    back.changes.map(({ what }) => what),
+    ['came back', 'resolved'],
+  )
+  const monitors = await loadMonitors(SETTINGS.datadog, 'demo')
+  assert.deepEqual(
+    monitors.map(({ key, state }) => [key, state]),
+    [
+      ['datadog-8801', 'failing'],
+      ['datadog-8802', 'failing'],
+      ['datadog-8810', 'noData'],
+      ['datadog-8807', 'failing'],
+    ],
+  )
+  assert.equal((await loadMonitorChanges(SETTINGS.datadog, 'datadog-8807', 'demo')).changes.length, 5)
 })
 
 test('nothing outside the made-up company gets an answer', async () => {

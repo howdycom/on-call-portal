@@ -48,6 +48,35 @@ export function ErrorStrip({ hours, name }: { hours: HourBucket[]; name: string 
   )
 }
 
+/** How many times something happened on each day, with today at the end. */
+export function DayStrip({ days, name }: { days: number[]; name: string }) {
+  const peak = Math.max(...days, STRIP_FULL_HEIGHT_ERRORS)
+  return (
+    <div
+      className="strip"
+      role="img"
+      aria-label={`${name}: times per day over ${days.length} days, highest ${formatNumber(Math.max(...days))}`}
+    >
+      {days.map((count, index) => {
+        const before = days.length - 1 - index
+        return (
+          <span
+            key={before}
+            className="strip-hour"
+            data-tip={plural(count, 'time')}
+            data-tip-label={before === 0 ? 'Today' : before === 1 ? 'Yesterday' : `${before} days ago`}
+          >
+            <span
+              className={count > 0 ? 'strip-bar' : 'strip-quiet'}
+              style={count > 0 ? { height: `${Math.max(12, (count / peak) * 100)}%` } : undefined}
+            />
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
 export function ReleaseTimeline({
   lanes,
   days,

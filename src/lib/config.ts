@@ -53,6 +53,8 @@ export function productOf(id: ProductId): ProductConfig {
 export const TIME_ZONE = SETTINGS.timeZone
 export const TIME_ZONE_LABEL = SETTINGS.timeZoneLabel ?? zoneLabel(TIME_ZONE)
 export const SLACK_URL = SETTINGS.slackUrl
+/** The tools that the portal asks directly, apart from what they write in Slack. */
+export const DIRECT_SOURCES = [...(SETTINGS.sentry ? ['Sentry'] : []), ...(SETTINGS.datadog ? ['Datadog'] : [])]
 
 export const PULL_WINDOW_DAYS = 14
 export const OLD_PULL_DAYS = 7

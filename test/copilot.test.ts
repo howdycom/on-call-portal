@@ -43,6 +43,8 @@ beforeEach(() => {
   vi.stubEnv('ANTHROPIC_API_KEY', 'a-key')
   vi.stubEnv('GITHUB_TOKEN', 'token')
   vi.stubEnv('ON_CALL_SLACK_TOKEN', 'token')
+  vi.stubEnv('ON_CALL_SENTRY_TOKEN', 'token')
+  vi.stubEnv('ON_CALL_DATADOG_TOKEN', 'token')
   vi.stubEnv('K_SERVICE', 'on-call-portal')
   vi.stubEnv('IAP_AUDIENCE', AUDIENCE)
   mkdirSync('data', { recursive: true })
@@ -194,6 +196,162 @@ test('when a thread or Slack cannot be read, the copilot knows that it is missin
   assert.match(aboutAlert().noData, /Slack answered with an error/)
 })
 
+const about = async (alert: string) => {
+  answers = [() => claudeSays(['Here it is.'])]
+  await (await ask({ ...QUESTION, alert })).text()
+  return aboutAlert()
+}
+
+test('a question about an error has how often it happens in Sentry, also when Slack never had it', async () => {
+  await alertsOfAcme()
+  const { title, history, inSlack, thread } = await about('sentry-5177')
+  assert.equal(title, 'The last part of the video did not arrive')
+  assert.equal(inSlack, 'No message about it arrived in the alert channels in the last week')
+  assert.equal(thread, undefined)
+  assert.deepEqual(
+    [history.tool, history.name, history.state, history.open],
+    ['Sentry', 'STUDIO-8K', 'came back after somebody resolved it', true],
+  )
+  assert.deepEqual(history.times, {
+    sinceItExists: 78,
+    last24Hours: 11,
+    eachOfTheLast14DaysWithTodayAtTheEnd: '0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 8',
+  })
+  assert.equal(history.peopleInTheLast14Days, 5)
+  assert.deepEqual(
+    history.changes.map(({ what }: { what: string }) => what),
+    ['came back', 'resolved'],
+  )
+  assert.match(history.changes[0].when, /^Mon 21 Dec, 15:33 \(27 h ago\)$/)
+  assert.equal((await about('sentry-5420')).history.peopleInTheLast14Days, 'Sentry does not know')
+  assert.deepEqual(logged(), [])
+})
+
+test('a question about a monitor has when it failed before, and one that is also in Slack has its thread too', async () => {
+  const { threads } = await alertsOfAcme()
+  const alone = await about('datadog-8807')
+  assert.deepEqual([alone.inDatadogNow.state, alone.inDatadogNow.parts], ['fails', ['queue:prices']])
+  assert.deepEqual([alone.history.days, alone.history.timesItFailed, alone.history.latestChanges.length], [14, 3, 5])
+  assert.deepEqual(threads, [])
+  const both = await about('datadog-8801')
+  assert.deepEqual([both.history.timesItFailed, both.inDatadogNow.state, both.thread.replies.length], [2, 'fails', 3])
+  const [message = '', ...others] = threads as string[]
+  assert.equal(others.length, 0)
+  // From its message in Slack, the answer is the same.
+  assert.deepEqual(await about(message), both)
+})
+
+test('a question about one app of a monitor has nothing of another one, and a long history says that it is not whole', async () => {
+  const group = (name: string, status: string) => ({
+    monitor_id: 8801,
+    monitor_name: '[Shop] Payments are slow',
+    group: name,
+    status,
+    last_triggered_ts: NOW / 1000 - 3600,
+    last_nodata_ts: 0,
+  })
+  const failed = { attributes: { timestamp: new Date(NOW).toISOString(), attributes: { status: 'error', monitor_groups: ['app:b'] } } }
+  const warned = {
+    ts: `${NOW / 1000 - 600}.000100`,
+    bot_id: 'B1',
+    text: '<https://app.datadoghq.com/monitors/8801|Warn: [Shop] Payments are slow on app:a>',
+    reactions: [{ name: 'eyes', users: ['UADA00001'], count: 1 }],
+  }
+  const { idOf, threads } = await alertsOfAcme((url) => {
+    if (url.pathname === '/api/v1/monitor/groups/search') {
+      const groups = url.searchParams.get('query')?.includes('team:shop') ? [group('app:a', 'Warn'), group('app:b', 'Alert')] : []
+      return Response.json({ groups, metadata: { page_count: 1 } })
+    }
+    if (url.pathname === '/api/v2/events/search') return Response.json({ data: [failed], meta: { page: { after: 'more' } } })
+    if (url.pathname === '/api/conversations.replies') return Response.json({ ok: true, messages: [warned] })
+    return url.searchParams.get('channel') === 'C0000000002' ? Response.json({ ok: true, messages: [warned] }) : null
+  })
+  const alone = await about('datadog-8801')
+  assert.deepEqual([alone.title, alone.inDatadogNow.state, alone.inDatadogNow.parts], ['Payments are slow', 'fails', ['app:b']])
+  assert.deepEqual([alone.care, alone.inSlack, threads.length], [undefined, 'No message about it arrived in the alert channels in the last week', 0])
+  assert.equal(alone.history.timesItFailed, 'at least 5, because there are too many to read them all')
+
+  const taken = await about(idOf(/on app:a/))
+  assert.deepEqual([taken.title, taken.inDatadogNow.parts, threads.length], ['Payments are slow on app:a', ['app:a'], 1])
+  assert.match(taken.care, /👀/)
+
+  const { monitorsOfDatadogThatAreNotWell } = JSON.parse((await portalData(await readOnCall(), [])).now)
+  assert.deepEqual(
+    monitorsOfDatadogThatAreNotWell.map(({ parts, alertInSlack }: Record<string, unknown>) => [parts, alertInSlack]),
+    [
+      [['app:a'], taken.care],
+      [['app:b'], 'no alert this week'],
+    ],
+  )
+})
+
+test('an alert of a tool that the portal does not read says so', async () => {
+  const down = {
+    ts: `${NOW / 1000 - 600}.000100`,
+    bot_id: 'B3',
+    text: 'Incident started on Shop Store',
+  }
+  const { idOf } = await alertsOfAcme((url) => {
+    if (url.pathname === '/api/conversations.replies') return Response.json({ ok: true, messages: [down] })
+    return url.searchParams.get('channel') === 'C0000000002' ? Response.json({ ok: true, messages: [down] }) : null
+  })
+  assert.equal((await about(idOf(/Shop Store is down/))).history, 'The portal does not read the tool of this alert')
+})
+
+test('what the portal does not show cannot be asked about by its number either', async () => {
+  const asked: string[] = []
+  await alertsOfAcme((url) => {
+    asked.push(url.pathname)
+    return null
+  })
+  for (const alert of ['sentry-999', 'datadog-999']) assert.match((await about(alert)).noData, /no longer has this alert/)
+  assert.ok(asked.every((path) => !path.includes('999') && path !== '/api/v2/events/search'))
+})
+
+test('when Sentry, Datadog or Slack fail, the answer still has the rest', async () => {
+  await alertsOfAcme((url) =>
+    url.pathname.endsWith('/issues/5501/') || url.pathname === '/api/v2/events/search' ? new Response('', { status: 403 }) : null,
+  )
+  const error = await about('sentry-5501')
+  assert.deepEqual(error.history, { noData: 'The portal cannot read this in Sentry.' })
+  assert.deepEqual([error.care, error.thread.replies], ['nobody took it yet', []])
+  assert.deepEqual((await about('datadog-8801')).history, { noData: 'The portal cannot read this in Datadog.' })
+  assert.deepEqual(logged(), ['The history of an error could not be read', 'The history of a monitor could not be read'])
+
+  forget()
+  connect(NOW, (address: string, init?: RequestInit) =>
+    address.includes('slack.com') ? new Response('', { status: 500 }) : outside(address, init),
+  )
+  const alone = await about('sentry-5177')
+  assert.equal(alone.history.times.last24Hours, 11)
+  assert.match(alone.inSlack.noData, /Slack answered with an error/)
+  const now = JSON.parse((sent.at(-1)?.system[1]?.text ?? '').split('\n')[1] as string)
+  assert.equal(now.openErrorsInSentry.latest[0].alertInSlack, 'not known, because Slack could not be read')
+})
+
+test('every question has the open errors and the monitors that are not well, and who has each one', async () => {
+  await alertsOfAcme()
+  const { openErrorsInSentry, monitorsOfDatadogThatAreNotWell } = JSON.parse((await portalData(await readOnCall(), [])).now)
+  assert.equal(openErrorsInSentry.total, 8)
+  assert.deepEqual(
+    openErrorsInSentry.latest.slice(0, 3).map(({ name, alertInSlack }: Record<string, string>) => [name, alertInSlack]),
+    [
+      ['SHOP-WEB-3F', 'nobody took it yet'],
+      ['SHOP-ADMIN-21', 'no alert this week'],
+      ['STUDIO-8K', 'no alert this week'],
+    ],
+  )
+  assert.deepEqual(
+    monitorsOfDatadogThatAreNotWell.map(({ title, state, alertInSlack }: Record<string, string>) => [title, state, alertInSlack]),
+    [
+      ['Payments take longer than 5 seconds', 'fails', 'the person responsible is on it (👀)'],
+      ['studio-export-license keeps failing', 'fails', 'the person responsible is on it (👀)'],
+      ['The nightly backup finished', 'has no data, so nobody knows if what it watches is well', 'no alert this week'],
+      ['Searches wait in line for more than 2 minutes', 'fails', 'no alert this week'],
+    ],
+  )
+})
+
 test('without a key there is no copilot', async () => {
   assert.equal(hasCopilot(), true)
   vi.stubEnv('ANTHROPIC_API_KEY', '')
@@ -223,6 +381,8 @@ test('what is not a question is refused before anything is read', async () => {
     { ...QUESTION, more: true },
     { ...QUESTION, alert: '' },
     { ...QUESTION, alert: 'C0000000002' },
+    { ...QUESTION, alert: 'sentry-1/../2' },
+    { ...QUESTION, alert: 'uptime-1' },
     { ...QUESTION, alert: 'C0000000002-1.2&limit=9' },
     { ...QUESTION, alert: `C${'0'.repeat(60)}-1.2` },
     { ...QUESTION, earlier: Array(MAX_EARLIER + 1).fill(turn) },

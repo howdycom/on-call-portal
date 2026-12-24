@@ -68,6 +68,18 @@ variable "anthropic_key_secret" {
   default     = null
 }
 
+variable "sentry_token_secret" {
+  description = "The secret with a token of Sentry that can only read issues. It needs the part sentry of the configuration."
+  type        = string
+  default     = null
+}
+
+variable "datadog_token_secret" {
+  description = "The secret with a token of Datadog that can only read monitors and events. It needs the part datadog of the configuration."
+  type        = string
+  default     = null
+}
+
 variable "slack_direct_messages" {
   description = "Whether who is on call gets a direct message for each new message in the channels."
   type        = bool

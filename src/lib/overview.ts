@@ -1,13 +1,18 @@
 import { type ProductConfig } from './config.ts'
 import { getAlerts, getHealth, getReleases, getStage } from './data.ts'
 import { freshness } from './scope.ts'
+import { failingMonitors } from './on-call/signals.ts'
+import { getMonitors } from './sources/datadog.ts'
 import { glanceAtMergeQueue } from './sources/merge-queue.ts'
-import { assess, groupGaps, sortFindings } from './status.ts'
+import { getErrors } from './sources/sentry.ts'
+import { assess, groupGaps, sortFindings, withMonitors } from './status.ts'
 
 /** Everything the pages that say how production is have in common. */
 export async function loadOverview(products: ProductConfig[]) {
-  const [slack, ...loaded] = await Promise.all([
+  const [slack, errors, monitors, ...loaded] = await Promise.all([
     getAlerts(),
+    getErrors(),
+    getMonitors(),
     ...products.map(async (product) => {
       const [health, releases, stage, queue] = await Promise.all([
         getHealth(product.id),
@@ -19,14 +24,18 @@ export async function loadOverview(products: ProductConfig[]) {
     }),
   ])
   const now = Date.now()
-  const results = loaded.map((item) => ({
-    ...item,
-    ...assess(item.product.id, item.health, item.releases, item.stage, item.queue, now),
-  }))
+  const results = loaded.map((item) => {
+    const { id } = item.product
+    const standing = assess(id, item.health, item.releases, item.stage, item.queue, now)
+    const failing = failingMonitors({ slack, monitors, findings: standing.findings }).filter(({ product }) => product === id)
+    return { ...item, ...withMonitors(standing, failing.length) }
+  })
   const findings = sortFindings(results.flatMap((result) => result.findings))
   return {
     now,
     slack,
+    errors,
+    monitors,
     results,
     open: findings.filter((finding) => finding.severity !== 'recovered'),
     recovered: findings.filter((finding) => finding.severity === 'recovered'),
