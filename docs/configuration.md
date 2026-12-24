@@ -60,7 +60,7 @@ The portal works out the order with the same rules as the action, so give both t
 
 ### Repaired pull requests
 
-With `repairs`, Pull requests has a Repairs tab. It says how many the bot repaired in the last 14 days and how many it could not, how many of those were merged and how long it took, and which ones wait for a person, with what each one needs. One that is already in the queue does not wait. The bot has to put a label on each one that it repairs, and write a comment on each one that it tries. With `"repairs": {}`, its account, the labels and the words of the comment are the ones by default.
+With `repairs`, Pull requests has a Repairs tab. It says how many the bot repaired in the last 14 days and how many it could not, how many of those were merged and how long it took, and which ones wait for a person, with what each one needs. One that is already in the queue does not wait. The bot has to put a label on each one that it repairs, and write a comment on each one when it will not try it again. With `"repairs": {}`, its account, the labels and the words of the comment are the ones by default.
 
 One that was merged says “Held for review” if the bot held it, and “Held, then approved” only when a person approved it on GitHub between the repair and the merge.
 
@@ -69,7 +69,7 @@ One that was merged says “Held for review” if the bot held it, and “Held, 
 | `account` | The account that the bot uses. What anybody else writes or labels does not count as its work. `github-actions` by default, which is the one of the workflows |
 | `label` | The label of a repaired pull request. `queue repaired` by default |
 | `holdLabel` | The label that the bot leaves when a person has to read the change. `dont merge` by default. It also has to be in `blockLabels` |
-| `attemptText` | Words that are in the comment that the bot leaves on every one that it tries, also when it could not repair it. `only automatic attempt for this pull request` by default |
+| `attemptText` | Words that are in the comment that the bot leaves when it will not try again, also when it could not repair it. `automatic attempt for this pull request` by default, so it does not matter if that was its only attempt or the final one |
 
 ## Releases
 
