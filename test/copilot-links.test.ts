@@ -15,6 +15,7 @@ function through(text: string, size = text.length): string {
 test('links to the portal and to its data stay, and the rest is only text', () => {
   assert.equal(through(`See [the release](${KNOWN}).`), `See [the release](${KNOWN}).`)
   assert.equal(through('See [its page](/releases?pr=12#pr) or [home](/).'), 'See [its page](/releases?pr=12#pr) or [home](/).')
+  for (const tab of ['repairs', 'open?waiting=merge', 'times']) assert.equal(through(`[it](/pulls/${tab})`), `[it](/pulls/${tab})`)
   assert.equal(through('See [this](https://evil.example/x) now'), 'See this now')
   assert.equal(through('[a](//evil.example) [b](/admin) [c](javascript:x) [d]()'), 'a b c d')
 })

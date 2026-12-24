@@ -1,17 +1,20 @@
 // @vitest-environment jsdom
 import assert from 'node:assert/strict'
-import { queryByText } from '@testing-library/dom'
+import { getAllByRole, queryByText } from '@testing-library/dom'
 import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime.js'
 import { test, vi } from 'vitest'
 import OnCallPage from '../src/app/on-call/page.tsx'
 import GuidePage from '../src/app/on-call/guide/page.tsx'
 import SchedulePage from '../src/app/on-call/schedule/page.tsx'
+import QueuePage from '../src/app/pulls/page.tsx'
+import { PullsHead } from '../src/components/pulls.tsx'
 import { TIME_ZONE_LABEL } from '../src/lib/config.ts'
 import { WATCHED_CHANNELS } from '../src/lib/on-call/notices.ts'
 import { readOnCall } from '../src/lib/on-call/store.ts'
 import { loadDatabases, loadServices, loadTasks } from '../src/lib/sources/gcp.ts'
+import { readScope } from '../src/lib/scope.ts'
 import { loadStage } from '../src/lib/sources/stages.ts'
-import { serve, wordsOf } from './support/pages.tsx'
+import { search, serve, wordsOf } from './support/pages.tsx'
 import { answerRoutes } from './support/web.ts'
 
 // The shortest configuration: one product, no cloud, no Slack and nobody in the team yet.
@@ -41,6 +44,16 @@ test('pages say the hours and the products of the configuration, and leave out t
     <SearchParamsContext.Provider value={new URLSearchParams()}>{await GuidePage()}</SearchParamsContext.Provider>,
   )
   for (const name of ['Channels to watch', 'Who to ask', 'Runbooks']) assert.equal(queryByText(guide, name), null, name)
+})
+
+test('without a merge queue the pull requests start with the open ones, and there is no way to a queue', async () => {
+  await assert.rejects(QueuePage(search({ product: 'app' })), { digest: /^NEXT_REDIRECT;.*;\/pulls\/open\?product=app;/ })
+  const head = await serve(
+    <PullsHead current="open" scope={await readScope(search().searchParams)}>
+      The open ones
+    </PullsHead>,
+  )
+  assert.deepEqual(getAllByRole(head, 'link').map(wordsOf), ['Open', 'Times'])
 })
 
 test('a product without Google Cloud has no services, tasks or databases to read', async () => {

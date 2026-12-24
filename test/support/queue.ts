@@ -100,6 +100,7 @@ export const repairNode = (
   title: `Change ${number}`,
   url: `https://github.test/pull/${number}`,
   state: 'OPEN',
+  mergedAt: null,
   isDraft: false,
   mergeable: 'MERGEABLE',
   reviewDecision: 'APPROVED',
@@ -110,9 +111,14 @@ export const repairNode = (
   ...over,
 })
 
+/** One where the bot wrote something, as [what, hours ago]. */
+export const triedNode = (...comments: [string, number][]) => ({
+  comments: { nodes: comments.map(([body, hours]) => ({ createdAt: ago(hours), body })) },
+})
+
 interface World {
-  /** The ones that the bot repaired. */
-  repaired?: { open?: object[]; closed?: object[] }
+  /** The ones that the bot repaired, and the ones that it tried and could not. */
+  repaired?: { open?: object[]; closed?: object[]; tried?: object[] }
   /** The pull requests of each page of the search. */
   pages?: object[][]
   /** The checks of each pull request. The others have none. */
@@ -139,7 +145,8 @@ export function githubQueue({ pages = [[]], checks = {}, state = '{}', lastMerge
     }
     if (variables.q?.includes('label:"queue repaired"')) {
       asked.push(variables)
-      const nodes = (variables.q.includes('is:open') ? repaired.open : repaired.closed) ?? []
+      const { open, closed, tried } = repaired
+      const nodes = (variables.q.includes('in:comments') ? tried : variables.q.includes('is:open') ? open : closed) ?? []
       return Response.json({ data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } })
     }
     if (!query.includes('contexts(')) return null

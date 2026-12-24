@@ -173,12 +173,26 @@ export interface RepairedPull extends QueuedPull {
   repairedAt: string | null
 }
 
+/** One that was merged after a bot fixed it. */
+export interface MergedRepair extends Omit<QueuedPull, 'reason'> {
+  repairedAt: string
+  mergedAt: string
+  /** Whether the bot held it until somebody read the change. */
+  held: boolean
+}
+
+/** The ones that wait can be from any day. The rest is about the repairs of the last days. */
 export interface Repairs {
   product: ProductId
   /** The open ones that are not in the queue, with the one that waits the longest first. */
   waiting: RepairedPull[]
-  /** What became of the ones that were repaired in the last days. */
-  recent: { repaired: number; merged: number; closed: number }
+  repaired: number
+  /** The ones that the bot tried to repair and could not. */
+  failed: number
+  /** With the newest first. */
+  merged: MergedRepair[]
+  /** Closed without a merge. */
+  closed: number
 }
 
 export interface MergedPull {

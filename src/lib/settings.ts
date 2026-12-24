@@ -66,6 +66,8 @@ const repairs = z.strictObject({
   label: text.default('queue repaired'),
   /** The one that it leaves when a person has to read the repair before it is merged. */
   holdLabel: text.default('dont merge'),
+  /** Words of the comment that it leaves on each one that it tries. They tell which ones it could not repair. */
+  attemptText: text.default('only automatic attempt for this pull request'),
 })
 
 /**

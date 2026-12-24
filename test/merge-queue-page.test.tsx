@@ -5,12 +5,13 @@ import { getByRole, queryAllByRole, queryByRole } from '@testing-library/dom'
 import { afterEach, beforeEach, test, vi } from 'vitest'
 import { zipOf } from '../demo/company.mjs'
 import { connect } from '../demo/network.mjs'
-import PullsPage from '../src/app/pulls/page.tsx'
+import OpenPage from '../src/app/pulls/open/page.tsx'
+import QueuePage from '../src/app/pulls/page.tsx'
 import { MergeQueues } from '../src/components/merge-queue.tsx'
 import { PRODUCTS, productOf } from '../src/lib/config.ts'
 import { ago, NOW } from './support/fixtures.ts'
 import { search, serve, under, wordsOf } from './support/pages.tsx'
-import { githubQueue, labeled, queueNode, repairNode } from './support/queue.ts'
+import { githubQueue, labeled, queueNode } from './support/queue.ts'
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
@@ -42,7 +43,6 @@ test('the page says which one has the turn, what comes next and what is passed o
   assert.deepEqual(folds(shop), [
     ['2 more after these', false],
     ['2 pull requests marked as ready but passed over', false],
-    ['3 repaired pull requests wait for a person', false],
   ])
   assert.match(wordsOf(shop), /Failed: End-to-end tests/)
   assert.match(wordsOf(shop), /Merge conflict/)
@@ -71,8 +71,11 @@ test('an empty queue, one that could not be read, and no queue at all', async ()
   const page = await serve(<MergeQueues products={PRODUCTS} now={NOW} />)
   assert.match(wordsOf(under(page, 'Shop')), /Nothing is waiting to merge\.$/)
   assert.match(wordsOf(page), /No data for the merge queue of FinderGitHub/)
-  const none = await serve(<MergeQueues products={[productOf('studio')]} now={NOW} />)
-  assert.equal(wordsOf(none), '')
+  const none = await serve(<QueuePage {...search({ product: 'studio' })} />)
+  assert.match(wordsOf(none), /Studio has no merge queueSee its open pull requests\./)
+  assert.equal(getByRole(none, 'link', { name: 'open pull requests' }).getAttribute('href'), '/pulls/open?product=studio')
+  assert.equal(queryByRole(none, 'heading', { name: 'Merge queue' }), null)
+  assert.ok(under(await serve(<QueuePage {...search()} />), 'Merge queue'))
 })
 
 test('a pause with nowhere to read about it has no link', async () => {
@@ -92,55 +95,16 @@ test('without a queue, the pause is said next to the pull requests that wait for
     if (address.includes('name=deploy-lock')) return Response.json({ artifacts: [{ id: 9, created_at: ago(1), expired: false }] })
     return address.endsWith('/artifacts/9/zip') ? new Response(new Uint8Array(zipOf('lock.json', JSON.stringify(lock)))) : null
   })
-  const page = await serve(<PullsPage {...search({ product: 'studio' })} />)
+  const page = await serve(<OpenPage {...search({ product: 'studio' })} />)
   const list = under(page, 'Longest open')
   assert.match(wordsOf(list), /Studio: The merge queue is paused by a release\./)
   assert.equal(queryByRole(list, 'link', { name: 'See why' }), null)
-  assert.equal(queryByRole(page, 'heading', { name: 'Merge queue' }), null)
 })
 
-test('the repaired ones that wait for a person are in their own fold, with the results at the end', async () => {
-  const world = {
-    pages: [[queueNode(1, { mergeable: 'CONFLICTING' }), queueNode(2, { isDraft: true })]],
-    repaired: {
-      open: [repairNode(1, { labels: ['ready to merge'], mergeable: 'CONFLICTING' }), repairNode(3), repairNode(4, { put: [] })],
-      closed: [repairNode(5, { state: 'MERGED' }), repairNode(6, { state: 'CLOSED' })],
-    },
-  }
-  connect(NOW, githubQueue(world).answer)
-  const card = under(await serve(<MergeQueues products={[productOf('shop')]} now={NOW} />), 'Shop')
-  // The first one is also marked as ready, and it is told only once.
-  assert.deepEqual(folds(card), [
-    ['1 pull request marked as ready but passed over', false],
-    ['3 repaired pull requests wait for a person', false],
-  ])
-  const fold = card.querySelectorAll('details')[1] as HTMLElement
-  assert.deepEqual(items(fold), [
-    'Change 4#4, by ana. Held by the label do not merge',
-    'Change 1#1, by ana. Repaired 5 h ago. Merge conflict',
-    'Change 3#3, by ana. Repaired 5 h ago. Only needs to be read',
-  ])
-  assert.match(wordsOf(fold), /Last 14 days: 4 pull requests repaired, 1 merged, 1 closed\.$/)
-  assert.equal(getByRole(fold, 'link', { name: 'Change 3', hidden: true }).getAttribute('href'), 'https://github.test/pull/3')
-})
-
-test('when no repaired one waits only the results are left, and nothing at all without repairs', async () => {
-  const card = async (repaired: object) => {
-    connect(NOW, githubQueue({ repaired }).answer)
-    ;(globalThis as { __portalCache?: Map<string, unknown> }).__portalCache?.clear()
-    await rm('.cache', { recursive: true, force: true })
-    return under(await serve(<MergeQueues products={[productOf('shop')]} now={NOW} />), 'Shop')
-  }
-  const merged = await card({ closed: [repairNode(5, { state: 'MERGED' })] })
-  assert.match(wordsOf(merged), /Nothing is waiting to merge\.Last 14 days: 1 pull request repaired, 1 merged\.$/)
-  assert.equal(merged.querySelectorAll('details').length, 0)
-  assert.match(wordsOf(await card({})), /Nothing is waiting to merge\.$/)
-  assert.deepEqual(folds(await card({ open: [repairNode(3)] })), [['1 repaired pull request waits for a person', false]])
-})
-
-test('the queue is still there when the repaired ones could not be read', async () => {
+test('the queue is shown without its pauses when the releases could not be read', async () => {
   const queue = githubQueue({ pages: [[queueNode(5)]] }).answer
-  connect(NOW, (address, init) => (String(init?.body ?? '').includes('queue repaired') ? new Response('', { status: 500 }) : queue(address, init)))
-  const card = under(await serve(<MergeQueues products={[productOf('shop')]} now={NOW} />), 'Shop')
-  assert.match(wordsOf(card), /Change 5.*The repaired pull requests could not be read\.$/)
+  connect(NOW, (address, init) => queue(address, init) ?? new Response('', { status: 500 }))
+  const card = under(await serve(<QueuePage {...search({ product: 'shop' })} />), 'Shop')
+  assert.match(wordsOf(card), /Change 5/)
+  assert.doesNotMatch(wordsOf(card), /paused/)
 })

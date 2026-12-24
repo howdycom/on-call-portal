@@ -133,9 +133,15 @@ const queueOf = ({ merging, next, skipped, lastMergeAt }: MergeQueue) => ({
 })
 
 /** The ones that a bot fixed so that the queue can take them, as in the page. */
-const repairsOf = ({ waiting, recent }: Repairs) => ({
+const repairsOf = ({ waiting, repaired, failed, merged, closed }: Repairs) => ({
   waitForAPerson: waiting.map(({ reason, repairedAt, ...pull }) => ({ ...pull, needs: reason, repairedAt: at(repairedAt) })),
-  inTheLastDays: { days: PULL_WINDOW_DAYS, ...recent },
+  inTheLastDays: { days: PULL_WINDOW_DAYS, repaired, couldNotRepair: failed, merged: merged.length, closedWithoutMerging: closed },
+  latestMerged: merged.slice(0, LATEST).map(({ repairedAt, mergedAt, held, ...pull }) => ({
+    ...pull,
+    repairedAt: at(repairedAt),
+    mergedAt: at(mergedAt),
+    heldUntilAPersonReadIt: held,
+  })),
 })
 
 const duration = (value: Distribution | null) =>

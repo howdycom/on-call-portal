@@ -296,9 +296,12 @@ test('what could not be read says so, and an old copy says from when it is', asy
   // The same as in the page: what each repaired one needs, and what became of the others.
   const [shop, studio] = fresh.products
   assert.equal(studio.repairedPullRequests, 'No bot repairs its pull requests')
-  const { waitForAPerson, inTheLastDays } = shop.repairedPullRequests.data ?? shop.repairedPullRequests
+  const { waitForAPerson, inTheLastDays, latestMerged } = shop.repairedPullRequests.data ?? shop.repairedPullRequests
   assert.deepEqual(waitForAPerson.map(({ needs }: { needs: string }) => needs), ['Only needs to be read', 'Failed: End-to-end tests', 'Only needs to be read'])
-  assert.equal(inTheLastDays.days, 14)
+  assert.deepEqual([inTheLastDays.days, inTheLastDays.couldNotRepair, inTheLastDays.repaired - inTheLastDays.merged], [14, 3, 3])
+  assert.ok(latestMerged.length > 0 && latestMerged.length <= 8)
+  assert.match(latestMerged[0].mergedAt, /^\w{3} \d+ Dec, /)
+  assert.equal(typeof latestMerged[0].heldUntilAPersonReadIt, 'boolean')
 
   connect(NOW, (address: string) => (address.includes('slack.com') || address.includes('github.com') ? new Response('', { status: 500 }) : null))
   await refreshScope('status')

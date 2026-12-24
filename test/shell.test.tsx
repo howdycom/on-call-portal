@@ -8,7 +8,7 @@ import ErrorPage from '../src/app/error.tsx'
 import RootLayout from '../src/app/layout.tsx'
 import Loading from '../src/app/loading.tsx'
 import NotFound from '../src/app/not-found.tsx'
-import PullsLoading from '../src/app/pulls/loading.tsx'
+import TimesLoading from '../src/app/pulls/times/loading.tsx'
 import { Nav, ProductSwitch } from '../src/components/nav.tsx'
 import { PageSkeleton } from '../src/components/skeleton.tsx'
 
@@ -82,6 +82,12 @@ test('the menu marks where one is, and keeps the product that was chosen', () =>
   assert.deepEqual([link('Health').getAttribute('href'), link('All').getAttribute('href')], ['/health', '/'])
 })
 
+test('the pages about pull requests are one place in the menu', () => {
+  show('/pulls/repairs', 'product=shop')
+  assert.equal(marked('Pull requests'), 'page')
+  assert.equal(link('Studio').getAttribute('href'), '/pulls/repairs?product=studio')
+})
+
 test('on call is the same for all products, so there is nothing to choose', () => {
   show('/on-call/guide')
   assert.equal(marked('On call'), 'page')
@@ -101,7 +107,7 @@ test('while a page loads it says so, and says when it can take long', () => {
   render(<Loading />)
   assert.match(screen.getByRole('status').textContent ?? '', /^Loading$/)
   cleanup()
-  render(<PullsLoading />)
+  render(<TimesLoading />)
   assert.match(screen.getByRole('status').textContent ?? '', /can take about a minute/)
   cleanup()
   render(<PageSkeleton />)

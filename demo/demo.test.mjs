@@ -63,7 +63,9 @@ test('one queue waits for its release, in another one somebody has the turn, and
 test('a bot repairs for one queue, and three of its pull requests wait for a person', async () => {
   const { data } = await getRepairs('shop')
   assert.deepEqual(data.waiting.map(({ reason }) => reason), ['Only needs to be read', 'Failed: End-to-end tests', 'Only needs to be read'])
-  assert.ok(data.recent.merged > 0 && data.recent.repaired === data.recent.merged + 3)
+  assert.ok(data.merged.length > 5 && data.repaired === data.merged.length + 3)
+  assert.deepEqual([...new Set(data.merged.map(({ held }) => held))].sort(), [false, true])
+  assert.equal(data.failed, 3)
 })
 
 test('the announced release is open at any minute of the hour', async () => {

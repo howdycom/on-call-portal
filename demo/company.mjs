@@ -263,16 +263,15 @@ export function company(now) {
     }
   }
 
-  /** A pull request that a bot repaired some hours ago. It holds the open ones until somebody reads the change. */
+  /** A pull request that a bot repaired some hours ago. It holds some of them until somebody reads the change. */
   const repairNode = (repo, change) => {
-    const { labels = [], repairedAt } = change
+    const { labels = [], held = labels.includes(HOLD), repairedAt } = change
     const put = (name) => ({ createdAt: iso(repairedAt), actor: { login: 'github-actions' }, label: { name } })
-    const all = [...labels, REPAIRED]
     return {
       ...pullNode(repo, change),
       state: change.mergedAt ? 'MERGED' : 'OPEN',
-      labels: { nodes: all.map((name) => ({ name })) },
-      timelineItems: { nodes: all.map(put) },
+      labels: { nodes: [...labels, REPAIRED].map((name) => ({ name })) },
+      timelineItems: { nodes: [...(held ? [HOLD] : []), REPAIRED].map(put) },
     }
   }
 
@@ -281,11 +280,26 @@ export function company(now) {
     const repo = q.match(/repo:(\S+)/)[1]
     const found = q.includes('is:open')
       ? openChanges[repo].flatMap((change) => (change.repairedAt ? { ...change, repairedAt: now - change.repairedAt * HOUR } : []))
-      : changes[repo].slice(0, 40).flatMap((change, index) => (index % 8 === 3 ? { ...change, repairedAt: change.mergedAt - 5 * HOUR } : []))
+      : changes[repo]
+          .slice(0, 60)
+          .flatMap((change, index) =>
+            index % 7 === 3 ? { ...change, held: index % 14 === 3, repairedAt: change.mergedAt - (2 + chance(repo, index, 'read') * 14) * HOUR } : [],
+          )
     return { pageInfo: { hasNextPage: false, endCursor: null }, nodes: found.map((change) => repairNode(repo, change)) }
   }
 
+  /** What the bot wrote in the ones that it could not repair. */
+  const triedOf = () => ({
+    pageInfo: { hasNextPage: false, endCursor: null },
+    nodes: [20, 90, 200].map((hours) => ({
+      comments: {
+        nodes: [{ createdAt: iso(now - hours * HOUR), body: 'I changed nothing. This was the only automatic attempt for this pull request.' }],
+      },
+    })),
+  })
+
   function search(q) {
+    if (q.includes('in:comments')) return triedOf()
     if (q.includes(`label:"${REPAIRED}"`)) return repairsOf(q)
     const repo = q.match(/repo:(\S+)/)[1]
     const [, from, to] = q.match(/(?:merged|created):(?:>=)?([^.\s<]+)?(?:\.\.)?(?:<=)?(\S+)?/)

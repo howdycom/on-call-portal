@@ -110,7 +110,11 @@ test('a merge queue with nothing written has the defaults of the action', () => 
     repairs: null,
   })
   const repaired = changed((copy) => void Object.assign(copy.products[0] as object, { mergeQueue: { repairs: {} } }))
-  assert.deepEqual(parseSettings(repaired, 'example').products[0]?.mergeQueue?.repairs, { label: 'queue repaired', holdLabel: 'dont merge' })
+  assert.deepEqual(parseSettings(repaired, 'example').products[0]?.mergeQueue?.repairs, {
+    label: 'queue repaired',
+    holdLabel: 'dont merge',
+    attemptText: 'only automatic attempt for this pull request',
+  })
 })
 
 test('the calls after hours need hours that make sense, and alerts that exist once', () => {
