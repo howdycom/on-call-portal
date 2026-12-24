@@ -7,7 +7,7 @@ import { connect } from '../demo/network.mjs'
 import RepairsPage from '../src/app/pulls/repairs/page.tsx'
 import { ago, NOW } from './support/fixtures.ts'
 import { search, serve, under, wordsOf } from './support/pages.tsx'
-import { githubQueue, repairNode, triedNode } from './support/queue.ts'
+import { BOT, githubQueue, repairNode, triedNode } from './support/queue.ts'
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
@@ -23,7 +23,7 @@ async function pageWith(repaired: { open?: object[]; closed?: object[]; tried?: 
 }
 
 const put = (hours: number, held = true): { put: [string, number, string][] } => ({
-  put: [...(held ? [['do not merge', hours, 'bot'] as [string, number, string]] : []), ['queue repaired', hours, 'bot']],
+  put: [...(held ? [['do not merge', hours, BOT] as [string, number, string]] : []), ['queue repaired', hours, BOT]],
 })
 const merged = (hours: number) => ({ state: 'MERGED', mergedAt: ago(hours) })
 const items = (list: Element | null | undefined) => [...(list?.querySelectorAll('li') ?? [])].map(wordsOf)
@@ -37,15 +37,16 @@ test('the results of the bot, what waits for a person and what was merged', asyn
       repairNode(4, { ...put(40), ...merged(30) }),
       repairNode(5, { ...put(30, false), ...merged(10) }),
       repairNode(6, { ...put(60), state: 'CLOSED' }),
+      repairNode(7, { ...put(60), ...merged(50), approvals: [['beto', 55]] }),
     ],
     tried: [triedNode(['This was the only automatic attempt for this pull request.', 9])],
   })
-  assert.match(wordsOf(page), /The bot repaired 5 of 6 in the last 14 days, and 2 of them are merged\./)
+  assert.match(wordsOf(page), /The bot repaired 6 of 7 in the last 14 days, and 3 of them are merged\./)
   assert.deepEqual(stats(page), [
-    ['Repaired', '5 of 6', '1 it could not repair'],
-    ['Merged', '2', '1 without being held'],
+    ['Repaired', '6 of 7', '1 it could not repair'],
+    ['Merged', '3', '1 without being held'],
     ['Wait for a person', '3', 'The oldest, repaired 2 days ago'],
-    ['Repaired to merged', '15 h', 'Median'],
+    ['Repaired to merged', '10 h', 'Median'],
   ])
   assert.deepEqual(items(under(page, 'Wait for a person')), [
     'Change 3Shop #3. Held by the label do not merge',
@@ -55,7 +56,8 @@ test('the results of the bot, what waits for a person and what was merged', asyn
   const done = under(page, 'Merged after a repair')
   assert.deepEqual(items(done), [
     'Change 5Shop #5, by ana. Merged 10 h ago, 20 h after the repair. Not held',
-    'Change 4Shop #4, by ana. Merged 30 h ago, 10 h after the repair. A person read it',
+    'Change 4Shop #4, by ana. Merged 30 h ago, 10 h after the repair. Held for review',
+    'Change 7Shop #7, by ana. Merged 2 days ago, 10 h after the repair. Held, then approved',
   ])
   assert.match(wordsOf(done), /1 more was closed without a merge\.$/)
   assert.equal(getByRole(done, 'link', { name: 'Change 5' }).getAttribute('href'), 'https://github.test/pull/5')

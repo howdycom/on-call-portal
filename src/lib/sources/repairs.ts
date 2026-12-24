@@ -4,7 +4,7 @@ import { mapLimit } from '../http.ts'
 import { needOf } from '../merge-queue.ts'
 import type { QueueSettings, RepairSettings } from '../settings.ts'
 import type { MergedRepair, ProductId, RepairedPull, Repairs, Snapshot } from '../types.ts'
-import { failedIn, requiredChecks } from './checks.ts'
+import { failedIn, requiredChecks, runningIn } from './checks.ts'
 import { inSeconds, searchPulls } from './github-client.ts'
 
 interface RepairNode {
@@ -19,46 +19,61 @@ interface RepairNode {
   author: { login: string } | null
   labels: { nodes: { name: string }[] }
   timelineItems: { nodes: { createdAt: string; actor: { login: string } | null; label: { name: string } }[] }
+  reviews: { nodes: { submittedAt: string; author: { login: string; __typename: string } | null }[] }
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] }
 }
 
 const FIELDS =
-  'number title url state mergedAt isDraft mergeable reviewDecision author{login} labels(first:50){nodes{name}} timelineItems(last:100,itemTypes:[LABELED_EVENT]){nodes{... on LabeledEvent{createdAt actor{login} label{name}}}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}'
+  'number title url state mergedAt isDraft mergeable reviewDecision author{login} labels(first:50){nodes{name}} timelineItems(last:100,itemTypes:[LABELED_EVENT]){nodes{... on LabeledEvent{createdAt actor{login} label{name}}}} reviews(last:50,states:[APPROVED]){nodes{submittedAt author{login __typename}}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}'
 
 interface TriedNode {
-  comments: { nodes: { createdAt: string; body: string }[] }
+  comments: { nodes: { createdAt: string; body: string; author: { login: string } | null }[] }
 }
 
 const AT_ONCE = 5
 const WINDOW_MS = PULL_WINDOW_DAYS * 86_400_000
 
-/** The last time that a label was put on. */
-const lastPut = ({ timelineItems }: RepairNode, name: string) => timelineItems.nodes.findLast(({ label }) => label.name === name)
+const time = (at: string | null) => (at ? Date.parse(at) : 0)
+
+/** Every time that a label was put on. What happens after the merge says nothing about it. */
+const putsOf = ({ timelineItems, mergedAt }: RepairNode, name: string) =>
+  timelineItems.nodes.filter(({ label, createdAt }) => label.name === name && (!mergedAt || time(createdAt) <= time(mergedAt)))
+
+/** When the bot repaired it. Anybody can put that label, and only the one of the bot is a repair. */
+const repairOf = (node: RepairNode, { label, account }: RepairSettings): string | null =>
+  putsOf(node, label).findLast(({ actor }) => actor?.login === account)?.createdAt ?? null
 
 /** What it needs from a person, or null when it is in the queue. */
-async function waitOf(repo: string, node: RepairNode, rules: QueueSettings, { label, holdLabel }: RepairSettings): Promise<RepairedPull | null> {
+async function waitOf(repo: string, node: RepairNode, rules: QueueSettings, settings: RepairSettings): Promise<RepairedPull | null> {
   const { number, title, url, author, isDraft, mergeable, reviewDecision, commits } = node
   const labels = node.labels.nodes.map(({ name }) => name)
-  const repair = lastPut(node, label)
-  // Anybody can put that label. Only the one of the repairer goes away by reading the change.
-  const repairer = repair?.actor?.login
-  const held = repairer !== undefined && labels.includes(holdLabel) && lastPut(node, holdLabel)?.actor?.login === repairer
+  const { account, holdLabel } = settings
+  // Anybody can put that label. Only the one of the bot goes away by reading the change.
+  const held = labels.includes(holdLabel) && putsOf(node, holdLabel).at(-1)?.actor?.login === account
   const settled = (commits.nodes[0]?.commit.statusCheckRollup?.state ?? 'SUCCESS') === 'SUCCESS'
-  const failed = settled ? [] : failedIn(await requiredChecks(repo, number))
-  const state = { labels, draft: isDraft, conflict: mergeable === 'CONFLICTING', reviewDecision, failed }
+  const checks = settled ? [] : await requiredChecks(repo, number)
+  const state = {
+    labels,
+    draft: isDraft,
+    conflict: mergeable === 'CONFLICTING',
+    reviewDecision,
+    failed: failedIn(checks),
+    running: runningIn(checks),
+  }
   const reason = needOf(state, rules, held ? holdLabel : null)
-  return reason ? { number, title, url, author: author?.login ?? null, reason, repairedAt: repair?.createdAt ?? null } : null
+  return reason ? { number, title, url, author: author?.login ?? null, reason, repairedAt: repairOf(node, settings) } : null
 }
 
 /** How many it tried in the last days and left as they were. The only sign of those is what it wrote in them. */
-async function failedSince(from: number, where: string, { label, attemptText }: RepairSettings): Promise<number> {
+async function failedSince(from: number, where: string, { account, label, attemptText }: RepairSettings): Promise<number> {
   const tried = await searchPulls<TriedNode>(
-    'comments(last:100){nodes{createdAt body}}',
+    'comments(last:100){nodes{createdAt body author{login}}}',
     `${where} updated:>=${inSeconds(from)} -label:"${label}" in:comments "${attemptText}"`,
   )
   const words = attemptText.toLowerCase()
   return tried.filter(({ comments }) =>
-    comments.nodes.some(({ createdAt, body }) => Date.parse(createdAt) >= from && body.toLowerCase().includes(words)),
+    // Somebody can also quote it.
+    comments.nodes.some(({ createdAt, body, author }) => author?.login === account && time(createdAt) >= from && body.toLowerCase().includes(words)),
   ).length
 }
 
@@ -73,17 +88,20 @@ export async function loadRepairs(id: ProductId, rules: QueueSettings, settings:
     searchPulls<RepairNode>(FIELDS, `${where} is:closed closed:>=${inSeconds(from)} ${labeled}`),
     failedSince(from, where, settings),
   ])
-  const time = (at: string | null) => (at ? Date.parse(at) : 0)
   const recent = [...open, ...closed].flatMap((node) => {
-    const repair = lastPut(node, settings.label)
-    return repair && time(repair.createdAt) >= from ? { node, repair } : []
+    const repairedAt = repairOf(node, settings)
+    return repairedAt && time(repairedAt) >= from ? { node, repairedAt } : []
   })
   const waiting = await mapLimit(open, AT_ONCE, (node) => waitOf(repo, node, rules, settings))
-  const merged = recent.flatMap(({ node, repair }): MergedRepair[] => {
-    const { number, title, url, author, mergedAt, timelineItems } = node
+  const merged = recent.flatMap(({ node, repairedAt }): MergedRepair[] => {
+    const { number, title, url, author, mergedAt, reviews } = node
     if (!mergedAt) return []
-    const held = timelineItems.nodes.some(({ label, actor }) => label.name === settings.holdLabel && actor && actor.login === repair.actor?.login)
-    return [{ number, title, url, author: author?.login ?? null, repairedAt: repair.createdAt, mergedAt, held }]
+    const held = putsOf(node, settings.holdLabel).some(({ actor }) => actor?.login === settings.account)
+    const approved = reviews.nodes.some(
+      ({ submittedAt, author: by }) =>
+        by?.__typename === 'User' && by.login !== settings.account && time(submittedAt) > time(repairedAt) && time(submittedAt) <= time(mergedAt),
+    )
+    return [{ number, title, url, author: author?.login ?? null, repairedAt, mergedAt, held, approved }]
   })
   return {
     product: id,

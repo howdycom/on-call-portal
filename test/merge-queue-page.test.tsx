@@ -78,6 +78,19 @@ test('an empty queue, one that could not be read, and no queue at all', async ()
   assert.ok(under(await serve(<QueuePage {...search()} />), 'Merge queue'))
 })
 
+test('the links to the open pull requests from before they had their tab keep their filters', async () => {
+  const goesTo = async (params: Record<string, string | string[]>) => {
+    const answer = await QueuePage(search(params)).catch((error: { digest: string }) => error.digest.split(';')[2])
+    return typeof answer === 'string' ? answer : 'the queue'
+  }
+  assert.equal(await goesTo({ product: 'shop', waiting: 'review', all: '1' }), '/pulls/open?product=shop&waiting=review&all=1')
+  assert.equal(await goesTo({ waiting: 'merge' }), '/pulls/open?waiting=merge')
+  assert.equal(await goesTo({ all: '1', product: 'other', next: 'https://evil.example' }), '/pulls/open?all=1')
+  assert.equal(await goesTo({ waiting: ['review', 'merge'] }), '/pulls/open')
+  assert.equal(await goesTo({ product: 'shop' }), 'the queue')
+  assert.equal(await goesTo({}), 'the queue')
+})
+
 test('a pause with nowhere to read about it has no link', async () => {
   const lock = { context: 'deploy-lock', state: 'pending', description: 'Fixing the deploy', target_url: null }
   const queue = githubQueue({ pages: [[queueNode(5, { events: [labeled('bug', 1)] })]], lastMergeAt: ago(1) }).answer

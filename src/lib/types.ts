@@ -177,8 +177,10 @@ export interface RepairedPull extends QueuedPull {
 export interface MergedRepair extends Omit<QueuedPull, 'reason'> {
   repairedAt: string
   mergedAt: string
-  /** Whether the bot held it until somebody read the change. */
+  /** Whether the bot held it, so that somebody read the change before the merge. */
   held: boolean
+  /** Whether a person approved it between the repair and the merge. */
+  approved: boolean
 }
 
 /** The ones that wait can be from any day. The rest is about the repairs of the last days. */

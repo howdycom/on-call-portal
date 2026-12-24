@@ -49,6 +49,7 @@ const READY = 'ready to merge'
 const IN_TURN = 'merge-queue: processing'
 const REPAIRED = 'queue repaired'
 const HOLD = 'do not merge'
+const TRIED = 'I changed nothing. This was the only automatic attempt for this pull request.'
 const able = { reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', checks: 'SUCCESS' }
 /** The open pull requests that are in a merge queue, or that a bot repaired for it, by their place in the list of open ones. */
 const QUEUED = {
@@ -64,7 +65,7 @@ const QUEUED = {
     8: { ...able, queued: true, author: 'dependabot', title: 'Update 6 libraries' },
     9: { ...able, repairedAt: 52, title: '[SHOP-409] Pay with two cards', labels: [HOLD] },
     10: { ...able, repairedAt: 27, title: '[SHOP-415] Show the stock of each size', labels: [HOLD], checks: 'FAILURE' },
-    11: { ...able, repairedAt: 6, title: 'Say when a coupon ends', labels: [HOLD] },
+    11: { ...able, repairedAt: 1, title: 'Say when a coupon ends', labels: [HOLD], checks: 'PENDING' },
   },
   'acme/finder': {
     0: { ...able, queued: true, turnAt: 14, title: '[FND-97] Rank new products higher' },
@@ -272,6 +273,7 @@ export function company(now) {
       state: change.mergedAt ? 'MERGED' : 'OPEN',
       labels: { nodes: [...labels, REPAIRED].map((name) => ({ name })) },
       timelineItems: { nodes: [...(held ? [HOLD] : []), REPAIRED].map(put) },
+      reviews: { nodes: change.approvedAgainAt ? [{ submittedAt: iso(change.approvedAgainAt), author: { login: 'ada', __typename: 'User' } }] : [] },
     }
   }
 
@@ -283,7 +285,14 @@ export function company(now) {
       : changes[repo]
           .slice(0, 60)
           .flatMap((change, index) =>
-            index % 7 === 3 ? { ...change, held: index % 14 === 3, repairedAt: change.mergedAt - (2 + chance(repo, index, 'read') * 14) * HOUR } : [],
+            index % 7 === 3
+              ? {
+                  ...change,
+                  held: index % 14 === 3,
+                  approvedAgainAt: index % 28 === 3 ? change.mergedAt - HOUR : null,
+                  repairedAt: change.mergedAt - (2 + chance(repo, index, 'read') * 14) * HOUR,
+                }
+              : [],
           )
     return { pageInfo: { hasNextPage: false, endCursor: null }, nodes: found.map((change) => repairNode(repo, change)) }
   }
@@ -293,7 +302,7 @@ export function company(now) {
     pageInfo: { hasNextPage: false, endCursor: null },
     nodes: [20, 90, 200].map((hours) => ({
       comments: {
-        nodes: [{ createdAt: iso(now - hours * HOUR), body: 'I changed nothing. This was the only automatic attempt for this pull request.' }],
+        nodes: [{ createdAt: iso(now - hours * HOUR), author: { login: 'github-actions' }, body: TRIED }],
       },
     })),
   })
@@ -340,6 +349,7 @@ export function company(now) {
         isRequired: true,
       }))
       if (pull?.checks === 'FAILURE') Object.assign(nodes[0], { name: 'End-to-end tests', conclusion: 'FAILURE' })
+      if (pull?.checks === 'PENDING') Object.assign(nodes[0], { name: 'End-to-end tests', status: 'IN_PROGRESS', conclusion: null })
       const contexts = { pageInfo: { hasNextPage: false, endCursor: null }, nodes }
       return { repository: { pullRequest: { commits: { nodes: [{ commit: { statusCheckRollup: { contexts } } }] } } } }
     }

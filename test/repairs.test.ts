@@ -6,7 +6,7 @@ import { productOf } from '../src/lib/config.ts'
 import type { QueueSettings, RepairSettings } from '../src/lib/settings.ts'
 import { getRepairs, loadRepairs } from '../src/lib/sources/repairs.ts'
 import { ago, NOW } from './support/fixtures.ts'
-import { checkRun, githubQueue, repairNode, triedNode } from './support/queue.ts'
+import { BOT, checkRun, githubQueue, repairNode, triedNode } from './support/queue.ts'
 
 const RULES = productOf('shop').mergeQueue as QueueSettings
 const REPAIRS = RULES.repairs as RepairSettings
@@ -27,7 +27,7 @@ async function read(world: Parameters<typeof githubQueue>[0]) {
   return { repairs: await loadRepairs('shop', RULES, REPAIRS), asked: github.asked }
 }
 
-const repairedAt = (hours: number, login: string | null = 'bot'): { put: [string, number, string | null][] } => ({
+const repairedAt = (hours: number, login: string | null = BOT): { put: [string, number, string | null][] } => ({
   put: [
     [HOLD, hours, login],
     [REPAIRS.label, hours, login],
@@ -45,10 +45,19 @@ test('the ones that wait for a person are told with what each one needs, and the
         // The queue has it already.
         repairNode(5, { ...repairedAt(60), labels: [RULES.readyLabel] }),
         repairNode(6, { ...repairedAt(1), labels: [], checks: null }),
+        repairNode(7, { ...repairedAt(0.5), checks: 'PENDING' }),
+        repairNode(8, { ...repairedAt(0.4), checks: 'EXPECTED' }),
+        // Only a check that it does not need still runs.
+        repairNode(9, { ...repairedAt(0.3), checks: 'PENDING' }),
       ],
     },
     // The check that fails because of the hold is not one that it needs.
-    checks: { 2: [checkRun('Tests', 'FAILURE'), checkRun('Hold', 'FAILURE', { isRequired: false })] },
+    checks: {
+      2: [checkRun('Tests', 'FAILURE'), checkRun('Hold', 'FAILURE', { isRequired: false })],
+      7: [checkRun('Tests', null), checkRun('Lint', 'SUCCESS')],
+      8: [{ __typename: 'StatusContext', context: 'Deploy', state: 'EXPECTED', isRequired: true }],
+      9: [checkRun('Preview', null, { isRequired: false })],
+    },
   })
   assert.deepEqual(
     repairs.waiting.map(({ number, reason }) => [number, reason]),
@@ -58,6 +67,9 @@ test('the ones that wait for a person are told with what each one needs, and the
       [3, 'Changes requested'],
       [1, 'Only needs to be read'],
       [6, 'Needs the label ready to merge'],
+      [7, 'Needs to be read. Still running: Tests'],
+      [8, 'Needs to be read. Still running: Deploy'],
+      [9, 'Only needs to be read'],
     ],
   )
   assert.deepEqual(repairs.waiting[2], {
@@ -77,16 +89,17 @@ test('the ones that wait for a person are told with what each one needs, and the
       `repo:acme/shop is:pr base:develop updated:>=${since} -label:"queue repaired" in:comments "${REPAIRS.attemptText}"`,
     ],
   )
-  assert.deepEqual(asked.flatMap(({ number }) => number ?? []), [2], 'only the one where something did not pass')
+  assert.deepEqual(asked.flatMap(({ number }) => number ?? []).sort(), [2, 7, 8, 9], 'only the ones where something did not pass')
 })
 
 test('a hold that a person put does not go away by reading the change', async () => {
   const reason = async (put: [string, number, string | null][]) =>
     (await read({ repaired: { open: [repairNode(1, { put })] } })).repairs.waiting[0]?.reason
-  const repaired: [string, number, string] = [REPAIRS.label, 5, 'bot']
-  assert.equal(await reason([[HOLD, 5, 'bot'], repaired]), 'Only needs to be read')
-  assert.equal(await reason([[HOLD, 5, 'bot'], repaired, [HOLD, 1, 'ana']]), `Held by the label ${HOLD}`)
+  const repaired: [string, number, string] = [REPAIRS.label, 5, BOT]
+  assert.equal(await reason([[HOLD, 5, BOT], repaired]), 'Only needs to be read')
+  assert.equal(await reason([[HOLD, 5, BOT], repaired, [HOLD, 1, 'ana']]), `Held by the label ${HOLD}`)
   assert.equal(await reason([repaired]), `Held by the label ${HOLD}`)
+  assert.equal(await reason([[HOLD, 5, 'ana'], [REPAIRS.label, 5, 'ana']]), `Held by the label ${HOLD}`)
   // Nobody knows who it was when the account is gone, or when GitHub does not tell the event.
   assert.equal(await reason([[HOLD, 5, null], [REPAIRS.label, 5, null]]), `Held by the label ${HOLD}`)
   assert.equal(await reason([]), `Held by the label ${HOLD}`)
@@ -99,21 +112,25 @@ test('the results count the repairs of the last 14 days, and an older one can st
       open: [repairNode(1, repairedAt(13 * DAY)), repairNode(2, repairedAt(15 * DAY)), repairNode(3, { put: [] }), repairNode(4, { commits: { nodes: [] } })],
       closed: [
         repairNode(5, { ...repairedAt(3 * DAY), ...merged(50) }),
-        repairNode(6, { put: [[HOLD, 90, 'ana'], [REPAIRS.label, 80, 'bot']], ...merged(20), author: null }),
+        repairNode(6, { put: [[HOLD, 90, 'ana'], [REPAIRS.label, 80, BOT]], ...merged(20), author: null }),
         repairNode(7, { ...repairedAt(3 * DAY), state: 'CLOSED' }),
         repairNode(8, { ...repairedAt(20 * DAY), ...merged(9) }),
+        // Somebody else put the label, so the bot did not repair these.
         repairNode(9, { ...repairedAt(4 * DAY, null), ...merged(60) }),
+        repairNode(10, { ...repairedAt(4 * DAY, 'ana'), ...merged(60) }),
+        // The labels came after the merge.
+        repairNode(11, { ...repairedAt(30), ...merged(40) }),
+        repairNode(12, { put: [[REPAIRS.label, 70, BOT], [HOLD, 30, BOT]], ...merged(40) }),
       ],
     },
   })
   assert.deepEqual([repairs.repaired, repairs.closed, repairs.failed], [6, 1, 0])
   assert.deepEqual(
     repairs.merged.map(({ number, held }) => [number, held]),
-    // Only the repairer holds a repair, and nobody knows who it was when the account is gone.
     [
       [6, false],
+      [12, false],
       [5, true],
-      [9, false],
     ],
   )
   assert.deepEqual(repairs.merged[0], {
@@ -124,6 +141,7 @@ test('the results count the repairs of the last 14 days, and an older one can st
     repairedAt: ago(80),
     mergedAt: ago(20),
     held: false,
+    approved: false,
   })
   assert.deepEqual(
     repairs.waiting.map(({ number, repairedAt: at }) => [number, at]),
@@ -136,6 +154,17 @@ test('the results count the repairs of the last 14 days, and an older one can st
   )
 })
 
+test('only an approval of a person between the repair and the merge says that somebody reviewed it', async () => {
+  const approved = async (...approvals: [string | null, number, string?][]) => {
+    const node = repairNode(1, { ...repairedAt(20), state: 'MERGED', mergedAt: ago(10), approvals })
+    return (await read({ repaired: { closed: [node] } })).repairs.merged.map((pull) => [pull.held, pull.approved])
+  }
+  assert.deepEqual(await approved(), [[true, false]])
+  assert.deepEqual(await approved(['beto', 15]), [[true, true]])
+  assert.deepEqual(await approved(['beto', 25], ['beto', 5]), [[true, false]], 'before the repair, and after the merge')
+  assert.deepEqual(await approved(['reviewer', 15, 'Bot'], [BOT, 15], [null, 15]), [[true, false]])
+})
+
 test('the ones that it could not repair are known by what it wrote in the last 14 days', async () => {
   const words = 'I changed nothing. This was the Only automatic attempt for this pull request.'
   const { repairs } = await read({
@@ -146,6 +175,8 @@ test('the ones that it could not repair are known by what it wrote in the last 1
         // It was tried before, and only somebody else wrote in these days. GitHub also finds words that are only alike.
         triedNode([words, 15 * DAY], ['Any news?', 2]),
         triedNode(['An automatic attempt for this', 3]),
+        // Somebody quotes the bot, or the account is gone.
+        triedNode([`> ${words}`, 3, 'ana'], [words, 2, null]),
       ],
     },
   })

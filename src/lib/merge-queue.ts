@@ -80,15 +80,23 @@ export function skipReason(pull: Stoppable, rules: QueueSettings): string | null
   return rules.evictOnRequiredFail && pull.failed.length > 0 ? `Failed: ${pull.failed.join(', ')}` : null
 }
 
+const NAMED = 3
+
+/** Many checks run at once after a change, so only the first ones are named. */
+const someOf = (names: string[]): string =>
+  names.length > NAMED ? `${names.slice(0, NAMED).join(', ')} and ${names.length - NAMED} more` : names.join(', ')
+
 /**
  * What a repaired pull request needs from a person, or null when the queue can already take it. The hold is the label that the
  * repairer left so that somebody reads the change, and it only counts when nothing else is missing.
  */
-export function needOf(pull: Stoppable, rules: QueueSettings, hold: string | null): string | null {
+export function needOf(pull: Stoppable & { running: string[] }, rules: QueueSettings, hold: string | null): string | null {
   if (pull.labels.includes(rules.readyLabel) && !skipReason(pull, rules)) return null
   const rest = { ...pull, labels: pull.labels.filter((name) => name !== hold) }
   const missing = skipReason(rest, { ...rules, evictOnRequiredFail: true })
-  return missing ?? (hold ? 'Only needs to be read' : `Needs the label ${rules.readyLabel}`)
+  if (missing) return missing
+  if (pull.running.length === 0) return hold ? 'Only needs to be read' : `Needs the label ${rules.readyLabel}`
+  return `${hold ? 'Needs to be read' : `Needs the label ${rules.readyLabel}`}. Still running: ${someOf(pull.running)}`
 }
 
 /** The queue keeps them in one line, such as "11845:2,11750:1". */

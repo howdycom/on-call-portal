@@ -136,11 +136,12 @@ const queueOf = ({ merging, next, skipped, lastMergeAt }: MergeQueue) => ({
 const repairsOf = ({ waiting, repaired, failed, merged, closed }: Repairs) => ({
   waitForAPerson: waiting.map(({ reason, repairedAt, ...pull }) => ({ ...pull, needs: reason, repairedAt: at(repairedAt) })),
   inTheLastDays: { days: PULL_WINDOW_DAYS, repaired, couldNotRepair: failed, merged: merged.length, closedWithoutMerging: closed },
-  latestMerged: merged.slice(0, LATEST).map(({ repairedAt, mergedAt, held, ...pull }) => ({
+  latestMerged: merged.slice(0, LATEST).map(({ repairedAt, mergedAt, held, approved, ...pull }) => ({
     ...pull,
     repairedAt: at(repairedAt),
     mergedAt: at(mergedAt),
-    heldUntilAPersonReadIt: held,
+    heldForReview: held,
+    approvedByAPersonAfterTheRepair: approved,
   })),
 })
 

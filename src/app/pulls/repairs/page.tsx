@@ -171,7 +171,7 @@ export default async function RepairsPage({ searchParams }: { searchParams: Sear
             {(pull) => (
               <>
                 Merged <Ago time={pull.mergedAt} now={now} />, {formatDuration(hoursToMerge(pull))} after the repair.{' '}
-                {pull.held ? 'A person read it' : 'Not held'}
+                {!pull.held ? 'Not held' : pull.approved ? 'Held, then approved' : 'Held for review'}
               </>
             )}
           </List>

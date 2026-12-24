@@ -17,6 +17,16 @@ const VIEWS = [
   { id: 'times', href: '/pulls/times', label: 'Times', shown: true },
 ] as const
 
+/** The way to the open ones, with the filters that are given. */
+export function openHref(filters: Record<string, unknown>): string {
+  const query = new URLSearchParams()
+  for (const name of ['product', 'waiting', 'all']) {
+    const value = filters[name]
+    if (typeof value === 'string') query.set(name, value)
+  }
+  return query.size > 0 ? `/pulls/open?${query}` : '/pulls/open'
+}
+
 /** How many repaired ones wait for a person. What could not be read is told in its own page. */
 async function Waiting({ products }: { products: ProductConfig[] }) {
   const repairs = await Promise.all(products.map(({ id }) => getRepairs(id)))

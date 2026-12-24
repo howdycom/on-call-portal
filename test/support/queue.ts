@@ -87,14 +87,19 @@ interface Fixed {
   labels?: string[]
   /** Who put each label and when, as [label, hours ago, login]. */
   put?: [string, number, string | null][]
+  /** Who approved it and when, as [login, hours ago, kind of account]. */
+  approvals?: [string | null, number, string?][]
   checks?: string | null
   [field: string]: unknown
 }
 
+/** The account of the bot that repairs, as GitHub calls the one of its workflows. */
+export const BOT = 'github-actions'
+
 /** A pull request that the bot repaired 5 hours ago, and that it holds until somebody reads it. */
 export const repairNode = (
   number: number,
-  { labels = ['do not merge'], put = [['do not merge', 5, 'bot'], ['queue repaired', 5, 'bot']], checks = 'SUCCESS', ...over }: Fixed = {},
+  { labels = ['do not merge'], put = [['do not merge', 5, BOT], ['queue repaired', 5, BOT]], approvals = [], checks = 'SUCCESS', ...over }: Fixed = {},
 ) => ({
   number,
   title: `Change ${number}`,
@@ -107,13 +112,16 @@ export const repairNode = (
   author: { login: 'ana' },
   labels: { nodes: ['queue repaired', ...labels].map((name) => ({ name })) },
   timelineItems: { nodes: put.map(([name, hours, login]) => ({ createdAt: ago(hours), actor: login ? { login } : null, label: { name } })) },
+  reviews: {
+    nodes: approvals.map(([login, hours, __typename = 'User']) => ({ submittedAt: ago(hours), author: login ? { login, __typename } : null })),
+  },
   commits: { nodes: [{ commit: { statusCheckRollup: checks ? { state: checks } : null } }] },
   ...over,
 })
 
-/** One where the bot wrote something, as [what, hours ago]. */
-export const triedNode = (...comments: [string, number][]) => ({
-  comments: { nodes: comments.map(([body, hours]) => ({ createdAt: ago(hours), body })) },
+/** One where somebody wrote something, as [what, hours ago, login]. Without a login it was the bot. */
+export const triedNode = (...comments: [string, number, (string | null)?][]) => ({
+  comments: { nodes: comments.map(([body, hours, login = BOT]) => ({ createdAt: ago(hours), body, author: login ? { login } : null })) },
 })
 
 interface World {

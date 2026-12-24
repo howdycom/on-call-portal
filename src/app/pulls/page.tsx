@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { MergeQueues } from '../../components/merge-queue.tsx'
-import { hasQueue, PullsHead } from '../../components/pulls.tsx'
+import { hasQueue, openHref, PullsHead } from '../../components/pulls.tsx'
 import { PRODUCTS } from '../../lib/config.ts'
 import { list } from '../../lib/format.ts'
 import { readScope, type SearchParams } from '../../lib/scope.ts'
@@ -11,7 +11,9 @@ export const metadata: Metadata = { title: 'Pull requests' }
 
 export default async function QueuePage({ searchParams }: { searchParams: SearchParams }) {
   const scope = await readScope(searchParams)
-  if (!PRODUCTS.some(hasQueue)) redirect(`/pulls/open${scope.query}`)
+  const params = await searchParams
+  // The list of open ones was here before it had its own tab, so the links to it that somebody kept have its filters.
+  if (params.waiting || params.all || !PRODUCTS.some(hasQueue)) redirect(openHref({ ...params, product: scope.selected }))
   return (
     <>
       <PullsHead current="queue" scope={scope}>
@@ -25,7 +27,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Search
             <strong>{list(scope.products.map(({ name }) => name))} has no merge queue</strong>
             <p>
               See its{' '}
-              <Link href={`/pulls/open${scope.query}`} className="link">
+              <Link href={openHref({ product: scope.selected })} className="link">
                 open pull requests
               </Link>
               .

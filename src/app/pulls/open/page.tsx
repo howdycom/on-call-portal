@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { AgeBars, WAITING_LABEL, WAITING_ORDER } from '../../../components/charts.tsx'
-import { PullsHead } from '../../../components/pulls.tsx'
+import { openHref, PullsHead } from '../../../components/pulls.tsx'
 import { Ago, Out, Section, StaleNotice, StatusIcon, Unavailable, Updated } from '../../../components/ui.tsx'
 import { OLD_PULL_DAYS, productOf } from '../../../lib/config.ts'
 import { getOpenPulls, getReleases } from '../../../lib/data.ts'
@@ -51,14 +51,7 @@ export default async function OpenPage({ searchParams }: { searchParams: SearchP
   const paused = loaded.flatMap(({ product, releases }) =>
     !product.mergeQueue && releases.state === 'ok' && releases.data.lock.locked ? [{ product, lock: releases.data.lock }] : [],
   )
-  const hrefFor = (waiting: Waiting | null, all = false) => {
-    const query = new URLSearchParams({
-      ...(scope.selected ? { product: scope.selected } : {}),
-      ...(waiting ? { waiting } : {}),
-      ...(all ? { all: '1' } : {}),
-    })
-    return query.size > 0 ? `/pulls/open?${query}` : '/pulls/open'
-  }
+  const hrefFor = (waiting: Waiting | null, all = false) => openHref({ product: scope.selected, waiting, all: all ? '1' : null })
 
   return (
     <>

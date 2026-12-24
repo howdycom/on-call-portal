@@ -63,6 +63,8 @@ const pattern = text.refine(isPattern, 'Write a regular expression, such as ^\\[
 
 /** The labels of a bot that repairs the pull requests that the queue cannot take. */
 const repairs = z.strictObject({
+  /** The account that it uses. What anybody else writes or labels does not count as its work. */
+  account: text.default('github-actions').transform((login) => login.replace(/\[bot\]$/, '')),
   label: text.default('queue repaired'),
   /** The one that it leaves when a person has to read the repair before it is merged. */
   holdLabel: text.default('dont merge'),
