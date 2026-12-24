@@ -6,6 +6,8 @@ import type { SentrySettings } from '../settings.ts'
 import type { ErrorState, ProductId, Snapshot, TrackedError } from '../types.ts'
 
 export const DAYS_OF_ERRORS = 14
+/** One error comes with one hour more than the list, and the two have to say the same number. */
+const HOURS = 24
 const PAGE_SIZE = 100
 const MAX_PAGES = 3
 
@@ -16,7 +18,7 @@ interface Issue {
   id: string
   shortId: string
   title: string
-  metadata?: { type?: string | null; value?: string | null } | null
+  metadata?: { type?: string | null; value?: string | null; synthetic?: boolean } | null
   culprit: string | null
   substatus: string | null
   permalink: string
@@ -49,10 +51,11 @@ const countsOf = ({ stats }: Issue, period: string) => (stats?.[period] ?? []).m
 
 /**
  * Sentry puts the kind of error first, as in “TypeError: The cart is empty”. Its alert in Slack only has what comes after. An
- * error without a kind has the name of a function as its title, and what happened is only in its message.
+ * error without a kind, or with one that Sentry calls synthetic because it says nothing, has the name of a function as its title,
+ * and what happened is only in its message.
  */
 const titleOf = ({ title, metadata }: Issue) =>
-  shortTitle((metadata?.value && !metadata.type ? metadata.value : title).replace(/^[\w.$]+: (?=\S)/, ''))
+  shortTitle((metadata?.value && (!metadata.type || metadata.synthetic) ? metadata.value : title).replace(/^[\w.$]+: (?=\S)/, ''))
 
 const errorOf = (issue: Issue, product: ProductId, days: number[], last24Hours: number): TrackedError => ({
   key: `sentry-${issue.id}`,
@@ -137,7 +140,7 @@ export async function loadError(
   const query = settings.environment ? `?${new URLSearchParams({ environment: settings.environment })}` : ''
   const issue = await request<IssueDetail>('Sentry', addressOf(settings, `${key.replace('sentry-', '')}/${query}`), { token })
   return {
-    ...errorOf(issue, product, countsOf(issue, '30d'), sum(countsOf(issue, '24h'))),
+    ...errorOf(issue, product, countsOf(issue, '30d'), sum(countsOf(issue, '24h').slice(-HOURS))),
     status: issue.status,
     firstRelease: issue.firstRelease?.shortVersion ?? null,
     lastRelease: issue.lastRelease?.shortVersion ?? null,

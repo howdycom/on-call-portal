@@ -80,6 +80,7 @@ test('an error without a kind is called by its message, and not by the name of a
     return loadErrors(SENTRY, 'the-token').then(([error]) => error?.title)
   }
   assert.equal(await about({ type: null, value: 'HTTP 500 POST /api/orders from ada@example.com' }), 'HTTP 500 POST /api/orders from …')
+  assert.equal(await about({ type: 'Error', value: 'HTTP 500 GET /api/orders', synthetic: true }), 'HTTP 500 GET /api/orders')
   assert.equal(await about({ type: 'HttpError', value: 'HTTP 500' }), 'ServerResponse.?')
   assert.equal(await about({ value: '' }), 'ServerResponse.?')
   assert.equal(await about(null), 'ServerResponse.?')
@@ -164,10 +165,8 @@ test('one error comes with its history, without what people wrote or who did wha
     Response.json({
       ...issue('7', {
         stats: {
-          '24h': [
-            [1, 4],
-            [2, 5],
-          ],
+          // The hour that is over 24 hours ago, 23 more, and this one.
+          '24h': Array.from({ length: 25 }, (_, hour) => [hour, hour === 0 ? 100 : hour === 24 ? 8 : 1]),
           '30d': Array.from({ length: 30 }, (_, day) => [day, day]),
         },
       }),
@@ -183,7 +182,7 @@ test('one error comes with its history, without what people wrote or who did wha
   )
   const error = await loadError(SENTRY, 'sentry-7', 'shop', 'token')
   assert.equal(asked[0]?.href, 'https://sentry.io/api/0/organizations/acme/issues/7/?environment=production')
-  assert.deepEqual([error.status, error.firstRelease, error.lastRelease, error.last24Hours], ['resolved', 'shop@1.2.0', null, 9])
+  assert.deepEqual([error.status, error.firstRelease, error.lastRelease, error.last24Hours], ['resolved', 'shop@1.2.0', null, 31])
   assert.deepEqual(
     error.days,
     Array.from({ length: 14 }, (_, day) => day + 16),
