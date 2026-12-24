@@ -32,16 +32,16 @@ const TONE_LABEL: Partial<Record<Tone, string>> = {
   neutral: 'No data',
 }
 
-function toneOf({ monitor, reason }: Signal): Tone {
-  if (monitor) return monitor.state === 'failing' ? 'danger' : monitor.state === 'noData' ? 'neutral' : 'warn'
-  return reason === 'often' ? 'info' : 'warn'
+function toneOf({ monitor }: Signal): Tone {
+  if (monitor?.state === 'failing') return 'danger'
+  return monitor?.state === 'noData' ? 'neutral' : 'warn'
 }
 
 const times = (count: number) => plural(count, 'time')
 const lasting = (since: string, now: number) => formatDuration((now - Date.parse(since)) / HOUR)
 
 function ErrorWords({ error, reason, now }: { error: TrackedError; reason: Signal['reason']; now: number }) {
-  const { week, before, usual } = volumeOf(error, now)
+  const { week, usual } = volumeOf(error, now)
   const recent = `${times(error.last24Hours)} in 24 hours, ${formatNumber(week)} in 7 days.`
   if (reason === 'back') {
     return (
@@ -71,8 +71,8 @@ function ErrorWords({ error, reason, now }: { error: TrackedError; reason: Signa
   if (reason === 'often') {
     return (
       <>
-        <strong>It happens a lot.</strong> {times(week)} in 7 days, and {before === 0 ? 'none' : formatNumber(before)} in the 7
-        before.
+        <strong>It happens a lot, and it goes on.</strong> {times(week)} in 7 days, {formatNumber(error.last24Hours)} of them in
+        the last 24 hours.
       </>
     )
   }
@@ -102,7 +102,7 @@ function ErrorFacts({ signal, error, now }: { signal: Signal; error: TrackedErro
   }
   return (
     <div className="copilot-facts">
-      <DayStrip days={error.days} name={signal.title} calm={signal.reason === 'often'} />
+      <DayStrip days={error.days} name={signal.title} />
       <div className="copilot-axis">
         <span>{formatDay(now - (error.days.length - 1) * DAY)}</span>
         <span>Times per day</span>
@@ -219,7 +219,7 @@ function SignalRow({
         <div className="signal-days">
           {error ? (
             <>
-              <DayStrip days={error.days} name={signal.title} calm={tone === 'info'} />
+              <DayStrip days={error.days} name={signal.title} />
               <span className="sub">Last 14 days</span>
             </>
           ) : null}
@@ -302,7 +302,7 @@ function Waiting({ later, now }: { later: ReturnType<typeof triage>['later']; no
       <summary>See {list(counts)}</summary>
       <p className="fold-note">
         {errors.length > 0
-          ? 'An error is here when it is not new and not growing, even if it happens a lot. To take one out, archive it in Sentry. '
+          ? 'An error is here when it stopped a day ago or more, or when it is not new, does not grow and does not happen a lot. To take one out, archive it in Sentry. '
           : ''}
         {monitors.length > 0 ? 'A monitor is here after a week with a warning or without data. One that fails never is. To take one out, mute it in Datadog.' : ''}
       </p>
@@ -418,7 +418,7 @@ const WHY: Record<NonNullable<Signal['reason']>, string> = {
   back: 'it came back',
   new: 'it is new',
   growing: 'it is growing',
-  often: 'it happens a lot',
+  often: 'it happens a lot, and it goes on',
 }
 
 function whyOf({ monitor, reason }: Signal, now: number): string {

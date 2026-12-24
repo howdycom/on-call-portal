@@ -2061,12 +2061,6 @@ h3 {
   gap: 3px;
 }
 
-/* It happens as often as always, so it does not ask for attention in red. */
-.strip-calm .strip-bar,
-.strip-calm .strip-hour:hover .strip-bar {
-  background: var(--muted);
-}
-
 .signal-links {
   display: grid;
   justify-items: end;

@@ -70,7 +70,7 @@ test('a usual day does not count today, yesterday or the days before the error e
 })
 
 test('what is in several tools is one row, with who has it, and what nobody has goes first', () => {
-  const { first, taken, later, closed } = triage(
+  const { first, taken, closed } = triage(
     known({
       errors: ok([
         trackedError(),
@@ -103,12 +103,9 @@ test('what is in several tools is one row, with who has it, and what nobody has 
     'sentry-3',
     'bot',
     'datadog-2',
+    'sentry-4',
   ])
   assert.deepEqual(ids(taken), ['datadog-3-app-a', 'sentry-5'])
-  assert.deepEqual(
-    later.errors.map(({ key }) => key),
-    ['sentry-4'],
-  )
   assert.equal(closed, 1)
   assert.equal(first[1]?.title, 'App B')
   assert.equal(first[2]?.title, 'The coupon is applied twice')
@@ -122,6 +119,23 @@ test('new counts as much as growing, and without people the times decide', () =>
     trackedError({ key: 'sentry-4', people: 1, last24Hours: 3 }),
   ])
   assert.deepEqual(ids(triage(known({ errors })).first), ['sentry-3', 'sentry-2', 'sentry-1', 'sentry-4'])
+})
+
+test('what happens a lot goes on the list while it goes on, unless somebody has it or closed it', () => {
+  const placed = (over: Parameters<typeof trackedError>[0] = {}, alert: Parameters<typeof group>[0] | null = null) => {
+    const errors = ok([quiet({ key: 'sentry-4', days: flat(20), last24Hours: 20, ...over })])
+    const { first, taken, later, closed } = triage(known({ errors, slack: ok(alert ? [group({ key: 'sentry-4', ...alert })] : []) }))
+    return { first: first.length, taken: taken.length, later: later.errors.length, closed }
+  }
+  const nowhere = { first: 0, taken: 0, later: 0, closed: 0 }
+  assert.deepEqual(placed(), { ...nowhere, first: 1 })
+  assert.deepEqual(placed({ last24Hours: 0 }), { ...nowhere, later: 1 })
+  assert.deepEqual(placed({ last24Hours: 9 }), { ...nowhere, later: 1 })
+  // Sentry told about it days ago, and does not do it again.
+  assert.deepEqual(placed({}, { at: NOW - 100 * HOUR }), { ...nowhere, first: 1 })
+  assert.deepEqual(placed({}, { at: NOW - 100 * HOUR, ...TAKEN }), { ...nowhere, taken: 1 })
+  assert.deepEqual(placed({}, { at: NOW - 26 * HOUR, ...CLOSED }), { ...nowhere, closed: 1 })
+  assert.deepEqual(placed({}, { at: NOW - 100 * HOUR, ...CLOSED }), nowhere)
 })
 
 test('a monitor that fails never leaves the page, however old it is or whoever closed it', () => {
@@ -236,13 +250,10 @@ test('each row says why it is there, with its numbers', () => {
       trackedError({ key: 'sentry-4', state: 'growing', days: flat(9), last24Hours: 64, people: 0 }),
       trackedError({ key: 'sentry-5', state: 'growing', days: [...flat(0).slice(1), 30], last24Hours: 30, people: 0 }),
       quiet({ key: 'sentry-6', days: flat(17), last24Hours: 17 }),
-      quiet({ key: 'sentry-7', days: [...flat(0).slice(7), ...flat(17).slice(7)], last24Hours: 17, firstSeen: ago(6 * 24) }),
       quiet({ key: 'sentry-8' }),
       quiet({ key: 'sentry-9', days: [...flat(1).slice(1), 0], last24Hours: 0 }),
     ]),
     slack: ok([
-      group({ key: 'sentry-6' }),
-      group({ key: 'sentry-7' }),
       group({ key: 'sentry-8' }),
       group({ key: 'sentry-9', ...TAKEN, replies: 2 }),
     ]),
@@ -260,12 +271,10 @@ test('each row says why it is there, with its numbers', () => {
   has(/New\. It happened once, 24 min ago\./)
   has(/It is growing\. 64 times in 24 hours, against 9 on a usual day\./)
   has(/It is growing\. 30 times in 24 hours, against less than 1 on a usual day\./)
-  has(/^Good to know: .*It happens a lot\. 119 times in 7 days, and 119 in the 7 before\./)
-  has(/It happens a lot\. 119 times in 7 days, and none in the 7 before\./)
+  has(/^Needs a look: .*It happens a lot, and it goes on\. 119 times in 7 days, 17 of them in the last 24 hours\./)
   has(/twice1 time in 24 hours, 7 in 7 days\..*Not taken yetOpen in SlackOpen in Sentry$/)
   has(/Not in the last 24 hours\. 6 times in 7 days\..*2 replies.*Ana Paz is on it/)
   assert.deepEqual(labels(page), ['Nobody said they are on these', 'Somebody is on these'])
-  assert.equal(page.querySelectorAll('.strip-calm').length, 2)
   const say = [...page.querySelectorAll('.signal-care a')].map((link) => [link.getAttribute('href'), link.getAttribute('aria-label')])
   assert.deepEqual(say[0], [
     'https://acme.slack.com/archives/C0000000002',

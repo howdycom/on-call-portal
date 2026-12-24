@@ -49,11 +49,11 @@ export function ErrorStrip({ hours, name }: { hours: HourBucket[]; name: string 
 }
 
 /** How many times something happened on each day, with today at the end. */
-export function DayStrip({ days, name, calm }: { days: number[]; name: string; calm?: boolean }) {
+export function DayStrip({ days, name }: { days: number[]; name: string }) {
   const peak = Math.max(...days, STRIP_FULL_HEIGHT_ERRORS)
   return (
     <div
-      className={calm ? 'strip strip-calm' : 'strip'}
+      className="strip"
       role="img"
       aria-label={`${name}: times per day over ${days.length} days, highest ${formatNumber(Math.max(...days))}`}
     >

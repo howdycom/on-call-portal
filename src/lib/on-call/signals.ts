@@ -7,7 +7,7 @@ const DAY = 86_400_000
 const NEW_DAYS = 3
 /** What is the same for longer than this does not go before what started today. */
 const OLD_DAYS = 7
-/** It happens a lot when it did so all week, and it still does. */
+/** It happens a lot when it did so all week, and it still does. Sentry told about it once, and does not do it again. */
 const OFTEN = { inAWeek: 100, inADay: 10 }
 /** Sentry only says that an error grows when it is far from its forecast, so a clear jump counts too. */
 const JUMP = { atLeast: 20, times: 3 }
@@ -74,8 +74,8 @@ function placeOf(signal: Signal, now: number): Place {
     const goesOn = stillThere && Date.parse(error.lastSeen) - (alert as AlertGroup).latest.at > DAY
     return goesOn ? 'first' : recent ? 'closed' : 'hidden'
   }
-  // What happens as always can wait. What fails cannot, however old it is: only somebody who looks can say that.
-  const steady = monitor ? monitor.state !== 'failing' && isOld(monitor, now) : !reason || reason === 'often'
+  // What is small and as always can wait. What fails cannot, however old it is: only somebody who looks can say that.
+  const steady = monitor ? monitor.state !== 'failing' && isOld(monitor, now) : !reason
   if (steady && !recent) return error && volumeOf(error, now).week === 0 ? 'hidden' : 'later'
   if (monitor?.state === 'noData' && !recent) return 'noData'
   return !care || care.state === 'waiting' ? 'first' : 'taken'
@@ -83,6 +83,7 @@ function placeOf(signal: Signal, now: number): Place {
 
 function rankOf({ monitor, reason }: Signal, now: number): number {
   if (monitor) return monitor.state === 'failing' && !isOld(monitor, now) ? 0 : 3
+  // It is there every day, so it does not cover what just started.
   if (reason === 'often') return 4
   return reason ? 1 : 2
 }
