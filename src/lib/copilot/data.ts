@@ -11,9 +11,10 @@ import { partOf } from '../parts.ts'
 import { approvalToMerge, mergeToProduction, readyToMerge } from '../pull-math.ts'
 import { dayKey, recentDays } from '../sources/github.ts'
 import { getMergeQueue } from '../sources/merge-queue.ts'
+import { getRepairs } from '../sources/repairs.ts'
 import { loadThread } from '../sources/slack.ts'
 import { inPlainWords, verdict } from '../status.ts'
-import type { Distribution, Finding, MergedPull, MergeQueue, OpenPull, Release, ReleaseInfo, ReleaseStage, Snapshot } from '../types.ts'
+import type { Distribution, Finding, MergedPull, MergeQueue, OpenPull, Release, ReleaseInfo, ReleaseStage, Repairs, Snapshot } from '../types.ts'
 
 const WEEKS = 6
 const LATEST = 8
@@ -131,6 +132,19 @@ const queueOf = ({ merging, next, skipped, lastMergeAt }: MergeQueue) => ({
   lastMergeAt: at(lastMergeAt),
 })
 
+/** The ones that a bot fixed so that the queue can take them, as in the page. */
+const repairsOf = ({ waiting, repaired, failed, merged, closed }: Repairs) => ({
+  waitForAPerson: waiting.map(({ reason, repairedAt, ...pull }) => ({ ...pull, needs: reason, repairedAt: at(repairedAt) })),
+  inTheLastDays: { days: PULL_WINDOW_DAYS, repaired, couldNotRepair: failed, merged: merged.length, closedWithoutMerging: closed },
+  latestMerged: merged.slice(0, LATEST).map(({ repairedAt, mergedAt, held, approved, ...pull }) => ({
+    ...pull,
+    repairedAt: at(repairedAt),
+    mergedAt: at(mergedAt),
+    heldForReview: held,
+    approvedByAPersonAfterTheRepair: approved,
+  })),
+})
+
 const duration = (value: Distribution | null) =>
   value && { median: formatDuration(value.median), slowestTenth: formatDuration(value.p90), pullRequests: value.count }
 
@@ -205,7 +219,7 @@ export interface PortalData {
 export async function portalData(state: OnCallState, questions: string[], alertId?: string): Promise<PortalData> {
   const [{ now, slack, results, open, recovered, gaps }, pulls, named] = await Promise.all([
     loadOverview(PRODUCTS),
-    Promise.all(PRODUCTS.map(({ id }) => Promise.all([getOpenPulls(id), getMergedPulls(id), getMergeQueue(id)]))),
+    Promise.all(PRODUCTS.map(({ id }) => Promise.all([getOpenPulls(id), getMergedPulls(id), getMergeQueue(id), getRepairs(id)]))),
     pullsIn(questions),
   ])
   const asked = await alertIn(alertId, slack, state, now)
@@ -239,7 +253,7 @@ export async function portalData(state: OnCallState, questions: string[], alertI
     }),
     products: results.map((result, index) => {
       const { product, health, releases, stage } = result
-      const [openPulls, merged, queue] = pulls[index] as (typeof pulls)[number]
+      const [openPulls, merged, queue, repairs] = pulls[index] as (typeof pulls)[number]
       return {
         id: product.id,
         name: product.name,
@@ -289,6 +303,7 @@ export async function portalData(state: OnCallState, questions: string[], alertI
           ),
         },
         mergeQueue: queue ? told(queue, queueOf) : 'It has no merge queue',
+        repairedPullRequests: repairs ? told(repairs, repairsOf) : 'No bot repairs its pull requests',
         openPullRequests: told(openPulls, openOf),
         howLongChangesTake: told(merged, (data) => timesOf(data, releases, now)),
       }

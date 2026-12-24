@@ -44,7 +44,7 @@ When it looks right, [put it on Google Cloud](docs/deploy.md) with Terraform, be
 | On call | What is failing now, who leads it and what to do. Also the guide for each case, and the schedule | The schedule, the guide of your configuration, and the reactions in Slack |
 | Releases | What is live, what goes out next, what stops it, and in which release a pull request went out | GitHub Actions, pull requests and releases |
 | Health | Services, scheduled tasks, health checks and databases | Cloud Run, Cloud Scheduler, Cloud SQL, Cloud Monitoring, and your health addresses |
-| Pull requests | Which pull request has the turn in the merge queue, what goes in next and why, how long changes take to reach production, and what each open one waits for | GitHub, and [howdycom/merge-queue](https://github.com/howdycom/merge-queue) for the queue. Bots are left out of the times |
+| Pull requests | Which pull request has the turn in the merge queue, what goes in next and why. Also what a bot repaired for the queue and what still waits for a person, what each open one waits for, and how long changes take to reach production | GitHub, and [howdycom/merge-queue](https://github.com/howdycom/merge-queue) for the queue. Bots are left out of the times |
 
 A product does not have to use all of it. What the portal cannot check, it says.
 
@@ -152,7 +152,9 @@ Without a key there is no copilot, and the rest of the portal is the same. The d
 
 ### Pull requests
 
-![The merge queue of each product, and the time from review to production](assets/screenshots/pull-requests.png)
+![The merge queue of each product](assets/screenshots/pull-requests.png)
+
+![What a bot repaired for the merge queue, and what still waits for a person](assets/screenshots/pull-requests-repairs.png)
 
 ## Contributing
 

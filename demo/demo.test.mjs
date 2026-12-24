@@ -23,6 +23,7 @@ const { PRODUCTS } = await import('../src/lib/config.ts')
 const github = await import('../src/lib/sources/github.ts')
 const google = await import('../src/lib/sources/gcp.ts')
 const { loadMergeQueue } = await import('../src/lib/sources/merge-queue.ts')
+const { getRepairs } = await import('../src/lib/sources/repairs.ts')
 const { decisionTime, loadStage } = await import('../src/lib/sources/stages.ts')
 const { lookUpPull } = await import('../src/lib/sources/pull-lookup.ts')
 const { loadAlerts } = await import('../src/lib/sources/slack.ts')
@@ -57,6 +58,15 @@ test('one queue waits for its release, in another one somebody has the turn, and
     ],
   )
   for (const { waitingSince } of queues) assert.ok(Date.now() - Date.parse(waitingSince) < 2 * 3_600_000)
+})
+
+test('a bot repairs for one queue, and three of its pull requests wait for a person', async () => {
+  const { data } = await getRepairs('shop')
+  assert.deepEqual(data.waiting.map(({ reason }) => reason), ['Only needs to be read', 'Failed: End-to-end tests', 'Needs to be read. Still running: End-to-end tests'])
+  assert.ok(data.merged.length > 5 && data.repaired === data.merged.length + 3)
+  assert.deepEqual([...new Set(data.merged.map(({ held }) => held))].sort(), [false, true])
+  assert.ok(data.merged.some(({ approved }) => approved))
+  assert.equal(data.failed, 3)
 })
 
 test('the announced release is open at any minute of the hour', async () => {

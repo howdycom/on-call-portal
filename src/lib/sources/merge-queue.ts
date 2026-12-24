@@ -4,7 +4,7 @@ import { mapLimit } from '../http.ts'
 import { blockLabelOf, inOrder, latestOf, orderReason, skipReason, yieldsIn, type ReadyPull } from '../merge-queue.ts'
 import type { QueueSettings } from '../settings.ts'
 import type { MergeQueue, ProductId, QueuedPull, Snapshot } from '../types.ts'
-import { newestChecks, readChecks, type Check } from './checks.ts'
+import { failedIn, requiredChecks, type Check } from './checks.ts'
 import { graphql } from './github-client.ts'
 
 interface QueueNode {
@@ -112,22 +112,17 @@ function candidateOf(node: QueueNode, rules: QueueSettings, yields: number): Can
   }
 }
 
-const FAILED = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'ACTION_REQUIRED'])
 const AT_ONCE = 5
 
-const requiredChecks = async (repo: string, { number }: Candidate): Promise<Check[]> =>
-  newestChecks(await readChecks(repo, number)).filter(({ node }) => node.isRequired)
-
-/** The queue tries again a check that was cancelled, so that one is not a failure. */
 async function withFailures(repo: string, pull: Candidate): Promise<Candidate> {
-  const checks = await requiredChecks(repo, pull)
-  return { ...pull, checks, failed: checks.flatMap(({ name, outcome }) => (FAILED.has(outcome) ? [name] : [])) }
+  const checks = await requiredChecks(repo, pull.number)
+  return { ...pull, checks, failed: failedIn(checks) }
 }
 
 /** Checks that passed late, such as after a second try, also kept a pull request waiting. */
 async function passedAt(repo: string, pull: Candidate): Promise<string> {
   if (pull.yields > 0) return pull.ableAt
-  const checks = pull.checks ?? (await requiredChecks(repo, pull))
+  const checks = pull.checks ?? (await requiredChecks(repo, pull.number))
   return latestOf([pull.ableAt, ...checks.map(({ node }) => node.completedAt ?? node.createdAt)]) as string
 }
 

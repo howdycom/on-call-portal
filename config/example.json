@@ -20,7 +20,8 @@
         "tier1Labels": ["urgent", "bug", "checkout"],
         "tier2TitleRegex": "^\\[(#\\d+|SHOP-)",
         "blockLabels": ["do not merge"],
-        "evictOnRequiredFail": true
+        "evictOnRequiredFail": true,
+        "repairs": { "holdLabel": "do not merge" }
       },
       "databases": { "project": "acme-shop", "instances": ["shop-mysql", "shop-mysql-replica"] },
       "endpoints": [

@@ -18,6 +18,26 @@ export async function graphql<T>(query: string, variables: Record<string, unknow
   return answer.data
 }
 
+interface SearchAnswer<T> {
+  search: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: T[] }
+}
+
+/** Every pull request that a search finds, with the fields that are asked for. */
+export async function searchPulls<T>(fields: string, search: string): Promise<T[]> {
+  const query = `query($q:String!,$after:String){search(query:$q,type:ISSUE,first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{${fields}}}}}`
+  const nodes: T[] = []
+  let after: string | null = null
+  do {
+    const answer: SearchAnswer<T> = await graphql<SearchAnswer<T>>(query, { q: search, after })
+    nodes.push(...answer.search.nodes)
+    after = answer.search.pageInfo.hasNextPage ? answer.search.pageInfo.endCursor : null
+  } while (after)
+  return nodes
+}
+
+/** GitHub does not take fractions of a second. */
+export const inSeconds = (time: number) => new Date(time).toISOString().replace(/\.\d+Z$/, 'Z')
+
 export interface WorkflowRun {
   id: number
   event: string

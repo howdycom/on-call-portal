@@ -83,7 +83,50 @@ export const checkRun = (name: string, conclusion: string | null, over: object =
   ...over,
 })
 
+interface Fixed {
+  labels?: string[]
+  /** Who put each label and when, as [label, hours ago, login]. */
+  put?: [string, number, string | null][]
+  /** Who approved it and when, as [login, hours ago, kind of account]. */
+  approvals?: [string | null, number, string?][]
+  checks?: string | null
+  [field: string]: unknown
+}
+
+/** The account of the bot that repairs, as GitHub calls the one of its workflows. */
+export const BOT = 'github-actions'
+
+/** A pull request that the bot repaired 5 hours ago, and that it holds until somebody reads it. */
+export const repairNode = (
+  number: number,
+  { labels = ['do not merge'], put = [['do not merge', 5, BOT], ['queue repaired', 5, BOT]], approvals = [], checks = 'SUCCESS', ...over }: Fixed = {},
+) => ({
+  number,
+  title: `Change ${number}`,
+  url: `https://github.test/pull/${number}`,
+  state: 'OPEN',
+  mergedAt: null,
+  isDraft: false,
+  mergeable: 'MERGEABLE',
+  reviewDecision: 'APPROVED',
+  author: { login: 'ana' },
+  labels: { nodes: ['queue repaired', ...labels].map((name) => ({ name })) },
+  timelineItems: { nodes: put.map(([name, hours, login]) => ({ createdAt: ago(hours), actor: login ? { login } : null, label: { name } })) },
+  reviews: {
+    nodes: approvals.map(([login, hours, __typename = 'User']) => ({ submittedAt: ago(hours), author: login ? { login, __typename } : null })),
+  },
+  commits: { nodes: [{ commit: { statusCheckRollup: checks ? { state: checks } : null } }] },
+  ...over,
+})
+
+/** One where somebody wrote something, as [what, hours ago, login]. Without a login it was the bot. */
+export const triedNode = (...comments: [string, number, (string | null)?][]) => ({
+  comments: { nodes: comments.map(([body, hours, login = BOT]) => ({ createdAt: ago(hours), body, author: login ? { login } : null })) },
+})
+
 interface World {
+  /** The ones that the bot repaired, and the ones that it tried and could not. */
+  repaired?: { open?: object[]; closed?: object[]; tried?: object[] }
   /** The pull requests of each page of the search. */
   pages?: object[][]
   /** The checks of each pull request. The others have none. */
@@ -93,7 +136,7 @@ interface World {
 }
 
 /** GitHub, for the questions of the queue. What it was asked stays in `asked`. */
-export function githubQueue({ pages = [[]], checks = {}, state = '{}', lastMergeAt = ago(1) }: World) {
+export function githubQueue({ pages = [[]], checks = {}, state = '{}', lastMergeAt = ago(1), repaired = {} }: World) {
   const asked: { q?: string; number?: number; after?: string | null; branch?: string }[] = []
   const answer = (address: string, init?: RequestInit): Response | null => {
     if (!address.endsWith('/graphql')) return null
@@ -107,6 +150,12 @@ export function githubQueue({ pages = [[]], checks = {}, state = '{}', lastMerge
           search: { pageInfo: { hasNextPage: index + 1 < pages.length, endCursor: String(index + 1) }, nodes: pages[index] },
         },
       })
+    }
+    if (variables.q?.includes('label:"queue repaired"')) {
+      asked.push(variables)
+      const { open, closed, tried } = repaired
+      const nodes = (variables.q.includes('in:comments') ? tried : variables.q.includes('is:open') ? open : closed) ?? []
+      return Response.json({ data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } })
     }
     if (!query.includes('contexts(')) return null
     asked.push(variables)

@@ -1,26 +1,16 @@
-import { Suspense, type ReactNode } from 'react'
+import { Suspense } from 'react'
 import type { ProductConfig } from '../lib/config.ts'
 import { getReleases, getStage } from '../lib/data.ts'
 import { formatNumber, plural } from '../lib/format.ts'
 import { pauseOf } from '../lib/merge-queue.ts'
 import { getMergeQueue } from '../lib/sources/merge-queue.ts'
 import type { MergeQueue, QueuedPull, Snapshot } from '../lib/types.ts'
+import { RefreshForm } from './live.tsx'
+import { hasQueue, Pull } from './pulls.tsx'
 import { Ago, Badge, Out, Section, StatusIcon, Unavailable } from './ui.tsx'
 
 /** The rest stays folded, so that the queue does not push the page down. */
 const SHOWN = 5
-
-function Pull({ pull, children }: { pull: QueuedPull; children: ReactNode }) {
-  return (
-    <div className="queue-pull">
-      <Out href={pull.url}>{pull.title}</Out>
-      <p className="sub">
-        #{pull.number}
-        {pull.author ? `, by ${pull.author}` : ''}. {children}
-      </p>
-    </div>
-  )
-}
 
 const Pulls = ({ pulls, from }: { pulls: QueuedPull[]; from: number }) => (
   <ol className="queue-list" start={from}>
@@ -103,10 +93,9 @@ async function Queue({ product: { id, name }, now }: { product: ProductConfig; n
 
 /** Which one has the turn and what goes in after it. A long queue takes a while to read, so nothing else waits for it. */
 export function MergeQueues({ products, now }: { products: ProductConfig[]; now: number }) {
-  const queues = products.filter((product) => product.mergeQueue)
-  if (queues.length === 0) return null
+  const queues = products.filter(hasQueue)
   return (
-    <Section id="queue" title="Merge queue" note="One at a time: the most urgent first, and then the oldest.">
+    <Section id="queue" title="Merge queue" note="The most urgent first, and then the oldest." aside={<RefreshForm scope="pulls" />}>
       <div className="queues">
         {queues.map((product) => (
           <Suspense

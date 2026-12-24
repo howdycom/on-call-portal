@@ -67,8 +67,10 @@ export const blockLabelOf = (labels: string[], rules: QueueSettings): string | u
   return labels.find((name) => blocks.includes(name.toLowerCase()))
 }
 
+type Stoppable = Pick<ReadyPull, 'labels' | 'draft' | 'conflict' | 'reviewDecision' | 'failed'>
+
 /** Why the queue passes over a pull request that is marked as ready, or null when it can take it. */
-export function skipReason(pull: ReadyPull, rules: QueueSettings): string | null {
+export function skipReason(pull: Stoppable, rules: QueueSettings): string | null {
   const block = blockLabelOf(pull.labels, rules)
   if (block) return `Held by the label ${block}`
   if (pull.draft) return 'Still a draft'
@@ -76,6 +78,25 @@ export function skipReason(pull: ReadyPull, rules: QueueSettings): string | null
   if (pull.reviewDecision === 'REVIEW_REQUIRED') return 'Needs an approval'
   if (pull.conflict) return 'Merge conflict'
   return rules.evictOnRequiredFail && pull.failed.length > 0 ? `Failed: ${pull.failed.join(', ')}` : null
+}
+
+const NAMED = 3
+
+/** Many checks run at once after a change, so only the first ones are named. */
+const someOf = (names: string[]): string =>
+  names.length > NAMED ? `${names.slice(0, NAMED).join(', ')} and ${names.length - NAMED} more` : names.join(', ')
+
+/**
+ * What a repaired pull request needs from a person, or null when the queue can already take it. The hold is the label that the
+ * repairer left so that somebody reads the change, and it only counts when nothing else is missing.
+ */
+export function needOf(pull: Stoppable & { running: string[] }, rules: QueueSettings, hold: string | null): string | null {
+  if (pull.labels.includes(rules.readyLabel) && !skipReason(pull, rules)) return null
+  const rest = { ...pull, labels: pull.labels.filter((name) => name !== hold) }
+  const missing = skipReason(rest, { ...rules, evictOnRequiredFail: true })
+  if (missing) return missing
+  if (pull.running.length === 0) return hold ? 'Only needs to be read' : `Needs the label ${rules.readyLabel}`
+  return `${hold ? 'Needs to be read' : `Needs the label ${rules.readyLabel}`}. Still running: ${someOf(pull.running)}`
 }
 
 /** The queue keeps them in one line, such as "11845:2,11750:1". */

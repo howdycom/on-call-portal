@@ -56,6 +56,20 @@ The portal works out the order with the same rules as the action, so give both t
 | `deprioritizedAuthors` | Whose pull requests go last. Only `dependabot` by default |
 | `blockLabels` | The labels that hold a pull request. `dont merge` and `do not merge` by default |
 | `evictOnRequiredFail` | `true` if the queue passes over a pull request when a check that it needs failed. `false` by default, and then that one gets its turn too |
+| `repairs` | Only if a bot repairs the pull requests that the queue cannot take, such as one that resolves their conflicts. See below |
+
+### Repaired pull requests
+
+With `repairs`, Pull requests has a Repairs tab. It says how many the bot repaired in the last 14 days and how many it could not, how many of those were merged and how long it took, and which ones wait for a person, with what each one needs. One that is already in the queue does not wait. The bot has to put a label on each one that it repairs, and write a comment on each one that it tries. With `"repairs": {}`, its account, the labels and the words of the comment are the ones by default.
+
+One that was merged says “Held for review” if the bot held it, and “Held, then approved” only when a person approved it on GitHub between the repair and the merge.
+
+| Field | What it is |
+| --- | --- |
+| `account` | The account that the bot uses. What anybody else writes or labels does not count as its work. `github-actions` by default, which is the one of the workflows |
+| `label` | The label of a repaired pull request. `queue repaired` by default |
+| `holdLabel` | The label that the bot leaves when a person has to read the change. `dont merge` by default. It also has to be in `blockLabels` |
+| `attemptText` | Words that are in the comment that the bot leaves on every one that it tries, also when it could not repair it. `only automatic attempt for this pull request` by default |
 
 ## Releases
 

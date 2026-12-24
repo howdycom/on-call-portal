@@ -67,3 +67,15 @@ export function newestChecks(nodes: CheckNode[]): Check[] {
       node.__typename === 'CheckRun' ? (node.status === 'COMPLETED' ? (node.conclusion ?? '') : 'PENDING') : (node.state ?? ''),
   }))
 }
+
+export const requiredChecks = async (repo: string, number: number): Promise<Check[]> =>
+  newestChecks(await readChecks(repo, number)).filter(({ node }) => node.isRequired)
+
+const FAILED = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'ACTION_REQUIRED'])
+
+const RUNNING = new Set(['PENDING', 'EXPECTED'])
+
+export const runningIn = (checks: Check[]): string[] => checks.flatMap(({ name, outcome }) => (RUNNING.has(outcome) ? [name] : []))
+
+/** The queue tries again a check that was cancelled, so that one is not a failure. */
+export const failedIn = (checks: Check[]): string[] => checks.flatMap(({ name, outcome }) => (FAILED.has(outcome) ? [name] : []))

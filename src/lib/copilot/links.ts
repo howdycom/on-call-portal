@@ -4,7 +4,18 @@
  */
 export const LINK = /(?<!\\)\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\(([^()\s]*)\)/
 
-const PAGES = new Set(['/', '/on-call', '/on-call/guide', '/on-call/schedule', '/releases', '/health', '/pulls'])
+const PAGES = new Set([
+  '/',
+  '/on-call',
+  '/on-call/guide',
+  '/on-call/schedule',
+  '/releases',
+  '/health',
+  '/pulls',
+  '/pulls/repairs',
+  '/pulls/open',
+  '/pulls/times',
+])
 
 /** A page of the portal, with any filter. */
 const isPage = (href: string) => PAGES.has(href.split(/[?#]/)[0] as string)

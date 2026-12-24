@@ -61,6 +61,17 @@ const isPattern = (value: string) => {
 }
 const pattern = text.refine(isPattern, 'Write a regular expression, such as ^\\[HOTFIX\\].')
 
+/** The labels of a bot that repairs the pull requests that the queue cannot take. */
+const repairs = z.strictObject({
+  /** The account that it uses. What anybody else writes or labels does not count as its work. */
+  account: text.default('github-actions').transform((login) => login.replace(/\[bot\]$/, '')),
+  label: text.default('queue repaired'),
+  /** The one that it leaves when a person has to read the repair before it is merged. */
+  holdLabel: text.default('dont merge'),
+  /** Words of the comment that it leaves on each one that it tries. They tell which ones it could not repair. */
+  attemptText: text.default('only automatic attempt for this pull request'),
+})
+
 /**
  * The merge queue of howdycom/merge-queue, which takes one pull request at a time. These are the inputs of that action that
  * decide the order, with its same defaults, so change both together.
@@ -77,6 +88,7 @@ const mergeQueue = z.strictObject({
   blockLabels: z.array(text).default(['dont merge', 'do not merge']),
   /** Whether the queue passes over a pull request when a check that it needs failed. Otherwise that one gets its turn too. */
   evictOnRequiredFail: z.boolean().default(false),
+  repairs: repairs.nullable().default(null),
 })
 
 const product = z.strictObject({
@@ -229,6 +241,7 @@ const settings = z
 export type Settings = z.infer<typeof settings>
 export type ProductSettings = Settings['products'][number]
 export type QueueSettings = NonNullable<ProductSettings['mergeQueue']>
+export type RepairSettings = NonNullable<QueueSettings['repairs']>
 export type ReleaseSettings<Style extends string> = Extract<ProductSettings['release'], { style: Style }>
 
 /** Reads a configuration, or says everything that is wrong with it at once. */

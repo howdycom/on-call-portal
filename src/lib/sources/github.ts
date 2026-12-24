@@ -7,7 +7,7 @@ import { classifyWaiting } from '../pull-math.ts'
 import type { ReleaseSettings } from '../settings.ts'
 import type { MergedPull, OpenPull, ProductId, Release, ReleaseInfo, WaitingChange } from '../types.ts'
 import { dayIn, momentOf } from '../zone.ts'
-import { artifactJson, get, graphql, resultOf, runToRelease, workflowRuns } from './github-client.ts'
+import { artifactJson, get, inSeconds, resultOf, runToRelease, searchPulls, workflowRuns } from './github-client.ts'
 
 const RELEASE_HISTORY = 100
 const WAITING_LISTED = 30
@@ -221,26 +221,9 @@ interface PullNode {
   commits?: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] }
 }
 
-interface SearchAnswer {
-  search: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: PullNode[] }
-}
-
 const BASE_FIELDS = `number title url createdAt mergedAt author{login __typename} timelineItems(first:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}`
-const searchQuery = (fields: string) =>
-  `query($q:String!,$after:String){search(query:$q,type:ISSUE,first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{${BASE_FIELDS} ${fields}}}}}`
-const MERGED = searchQuery('reviews(first:50,states:[APPROVED]){nodes{createdAt author{__typename}}}')
-const OPEN = searchQuery('reviewDecision mergeable commits(last:1){nodes{commit{statusCheckRollup{state}}}}')
-
-async function searchPulls(query: string, search: string): Promise<PullNode[]> {
-  const nodes: PullNode[] = []
-  let after: string | null = null
-  do {
-    const answer: SearchAnswer = await graphql<SearchAnswer>(query, { q: search, after })
-    nodes.push(...answer.search.nodes)
-    after = answer.search.pageInfo.hasNextPage ? answer.search.pageInfo.endCursor : null
-  } while (after)
-  return nodes
-}
+const MERGED = `${BASE_FIELDS} reviews(first:50,states:[APPROVED]){nodes{createdAt author{__typename}}}`
+const OPEN = `${BASE_FIELDS} reviewDecision mergeable commits(last:1){nodes{commit{statusCheckRollup{state}}}}`
 
 const BOT_LOGINS = new Set(['dependabot', ...SETTINGS.bots])
 const isBot = (author: PullNode['author']) => !author || author.__typename !== 'User' || BOT_LOGINS.has(author.login)
@@ -251,9 +234,6 @@ export const dayKey = (time: number | string) => dayIn(new Date(time).getTime(),
 export const recentDays = (count: number, now = Date.now()) =>
   Array.from({ length: count }, (_, index) => dayKey(now - (count - 1 - index) * 86_400_000))
 
-/** GitHub does not take fractions of a second. */
-const inSeconds = (time: number) => new Date(time).toISOString().replace(/\.\d+Z$/, 'Z')
-
 async function mergedOn(product: ProductConfig, day: string, closed: boolean): Promise<MergedPull[]> {
   const key = `merged-${product.id}-${day}`
   if (closed) {
@@ -262,7 +242,7 @@ async function mergedOn(product: ProductConfig, day: string, closed: boolean): P
   }
   const midnight = momentOf(day, 0, TIME_ZONE)
   const range = `${inSeconds(midnight)}..${inSeconds(momentOf(addDays(day, 1), 0, TIME_ZONE) - 1000)}`
-  const nodes = await searchPulls(MERGED, `repo:${product.repo} is:pr is:merged base:${product.mergeBranch} merged:${range}`)
+  const nodes = await searchPulls<PullNode>(MERGED, `repo:${product.repo} is:pr is:merged base:${product.mergeBranch} merged:${range}`)
   const pulls = nodes.map((node): MergedPull => {
     const approvals = (node.reviews?.nodes ?? []).filter((review) => review.author?.__typename === 'User')
     return {
@@ -310,7 +290,7 @@ export async function loadOpenPulls(id: ProductId): Promise<OpenPull[]> {
   const nodes = (
     await Promise.all(
       openRanges(Date.now()).map((created) =>
-        searchPulls(OPEN, `repo:${product.repo} is:pr is:open draft:false created:${created}`),
+        searchPulls<PullNode>(OPEN, `repo:${product.repo} is:pr is:open draft:false created:${created}`),
       ),
     )
   ).flat()

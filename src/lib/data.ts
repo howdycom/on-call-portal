@@ -4,6 +4,7 @@ import { loadDatabases, loadEndpoints, loadServices, loadTasks } from './sources
 import { loadMergedPulls, loadOpenPulls, loadReleases } from './sources/github.ts'
 import { getMergeQueue } from './sources/merge-queue.ts'
 import { lookUpPull } from './sources/pull-lookup.ts'
+import { getRepairs } from './sources/repairs.ts'
 import { loadAlerts } from './sources/slack.ts'
 import { loadStage } from './sources/stages.ts'
 import type { ProductId, PullAnswer, Snapshot } from './types.ts'
@@ -58,7 +59,14 @@ export async function refreshScope(scope: Scope): Promise<void> {
       if (scope === 'health') return [getHealth(id, force)]
       if (scope === 'releases') return [getReleases(id, force), getStage(id, force)]
       if (scope === 'pulls') {
-        return [getMergeQueue(id, force), getOpenPulls(id, force), getMergedPulls(id, force), getReleases(id, force), getStage(id, force)]
+        return [
+          getMergeQueue(id, force),
+          getRepairs(id, force),
+          getOpenPulls(id, force),
+          getMergedPulls(id, force),
+          getReleases(id, force),
+          getStage(id, force),
+        ]
       }
       return [getHealth(id, force), getReleases(id, force), getStage(id, force)]
     }),
@@ -74,6 +82,7 @@ export async function warmUp(): Promise<void> {
       getReleases(id),
       getStage(id),
       getMergeQueue(id),
+      getRepairs(id),
       getOpenPulls(id),
       getMergedPulls(id),
     ]),

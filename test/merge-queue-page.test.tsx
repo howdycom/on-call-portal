@@ -5,7 +5,8 @@ import { getByRole, queryAllByRole, queryByRole } from '@testing-library/dom'
 import { afterEach, beforeEach, test, vi } from 'vitest'
 import { zipOf } from '../demo/company.mjs'
 import { connect } from '../demo/network.mjs'
-import PullsPage from '../src/app/pulls/page.tsx'
+import OpenPage from '../src/app/pulls/open/page.tsx'
+import QueuePage from '../src/app/pulls/page.tsx'
 import { MergeQueues } from '../src/components/merge-queue.tsx'
 import { PRODUCTS, productOf } from '../src/lib/config.ts'
 import { ago, NOW } from './support/fixtures.ts'
@@ -70,8 +71,24 @@ test('an empty queue, one that could not be read, and no queue at all', async ()
   const page = await serve(<MergeQueues products={PRODUCTS} now={NOW} />)
   assert.match(wordsOf(under(page, 'Shop')), /Nothing is waiting to merge\.$/)
   assert.match(wordsOf(page), /No data for the merge queue of FinderGitHub/)
-  const none = await serve(<MergeQueues products={[productOf('studio')]} now={NOW} />)
-  assert.equal(wordsOf(none), '')
+  const none = await serve(<QueuePage {...search({ product: 'studio' })} />)
+  assert.match(wordsOf(none), /Studio has no merge queueSee its open pull requests\./)
+  assert.equal(getByRole(none, 'link', { name: 'open pull requests' }).getAttribute('href'), '/pulls/open?product=studio')
+  assert.equal(queryByRole(none, 'heading', { name: 'Merge queue' }), null)
+  assert.ok(under(await serve(<QueuePage {...search()} />), 'Merge queue'))
+})
+
+test('the links to the open pull requests from before they had their tab keep their filters', async () => {
+  const goesTo = async (params: Record<string, string | string[]>) => {
+    const answer = await QueuePage(search(params)).catch((error: { digest: string }) => error.digest.split(';')[2])
+    return typeof answer === 'string' ? answer : 'the queue'
+  }
+  assert.equal(await goesTo({ product: 'shop', waiting: 'review', all: '1' }), '/pulls/open?product=shop&waiting=review&all=1')
+  assert.equal(await goesTo({ waiting: 'merge' }), '/pulls/open?waiting=merge')
+  assert.equal(await goesTo({ all: '1', product: 'other', next: 'https://evil.example' }), '/pulls/open?all=1')
+  assert.equal(await goesTo({ waiting: ['review', 'merge'] }), '/pulls/open')
+  assert.equal(await goesTo({ product: 'shop' }), 'the queue')
+  assert.equal(await goesTo({}), 'the queue')
 })
 
 test('a pause with nowhere to read about it has no link', async () => {
@@ -91,9 +108,16 @@ test('without a queue, the pause is said next to the pull requests that wait for
     if (address.includes('name=deploy-lock')) return Response.json({ artifacts: [{ id: 9, created_at: ago(1), expired: false }] })
     return address.endsWith('/artifacts/9/zip') ? new Response(new Uint8Array(zipOf('lock.json', JSON.stringify(lock)))) : null
   })
-  const page = await serve(<PullsPage {...search({ product: 'studio' })} />)
+  const page = await serve(<OpenPage {...search({ product: 'studio' })} />)
   const list = under(page, 'Longest open')
   assert.match(wordsOf(list), /Studio: The merge queue is paused by a release\./)
   assert.equal(queryByRole(list, 'link', { name: 'See why' }), null)
-  assert.equal(queryByRole(page, 'heading', { name: 'Merge queue' }), null)
+})
+
+test('the queue is shown without its pauses when the releases could not be read', async () => {
+  const queue = githubQueue({ pages: [[queueNode(5)]] }).answer
+  connect(NOW, (address, init) => queue(address, init) ?? new Response('', { status: 500 }))
+  const card = under(await serve(<QueuePage {...search({ product: 'shop' })} />), 'Shop')
+  assert.match(wordsOf(card), /Change 5/)
+  assert.doesNotMatch(wordsOf(card), /paused/)
 })

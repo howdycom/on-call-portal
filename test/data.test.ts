@@ -69,8 +69,9 @@ test('Refresh loads again only what its page shows', async () => {
     for (const load of Object.values(source)) load.mockClear()
     await refreshScope(scope as Scope)
     assert.deepEqual(asked(), Object.fromEntries(names.map((name) => [name, name === 'Alerts' ? ['all'] : ALL])), scope)
-    // Of the three products, two have a merge queue.
-    assert.equal(github.asked.splice(0).length, scope === 'pulls' ? 2 : 0, scope)
+    // Of the three products, two have a merge queue, and in one of them a bot repairs: the open ones, the closed ones
+    // and the ones that it could not repair.
+    assert.equal(github.asked.splice(0).length, scope === 'pulls' ? 5 : 0, scope)
   }
 })
 
@@ -79,7 +80,7 @@ test('the portal loads everything when it starts', async () => {
   vi.stubEnv('GITHUB_TOKEN', 'token')
   connect(Date.now(), github.answer)
   await warmUp()
-  assert.equal(github.asked.length, 2)
+  assert.equal(github.asked.length, 5)
   const { Alerts, ...others } = asked()
   assert.deepEqual(Alerts, ['all'])
   assert.deepEqual(Object.keys(others).length, 8)
