@@ -3,6 +3,7 @@ import { findPull, getMergedPulls, getOpenPulls } from '../data.ts'
 import { describeSchedule, formatAgo, formatDayClock, formatDuration, formatPercent } from '../format.ts'
 import { alertAbout, careOf, openAlerts, ruleOf, type AlertGroup, type Care } from '../on-call/alerts.ts'
 import { caseFor, GUIDE, leadOf, ROLE } from '../on-call/guide.ts'
+import { splitMonitor } from '../on-call/monitors.ts'
 import { current, HANDOVER_LABEL, nameOf, shiftDay, SLOTS, weeksFrom } from '../on-call/schedule.ts'
 import { readThread } from '../on-call/thread.ts'
 import type { OnCallState, Slot } from '../on-call/types.ts'
@@ -145,11 +146,12 @@ function historyOf(key: string, product: ProductId, now: number) {
   }
   if (datadog && key.startsWith('datadog-')) {
     return readOrSay('The history of a monitor', async () => {
-      const changes = await loadMonitorChanges(datadog, ruleOf(key))
+      const { changes, more } = await loadMonitorChanges(datadog, ruleOf(key))
+      const failed = changes.filter(({ what }) => what === 'failed').length
       return {
         tool: 'Datadog',
         days: DAYS_OF_EVENTS,
-        timesItFailed: changes.filter(({ what }) => what === 'failed').length,
+        timesItFailed: more ? `at least ${failed}, because there are too many to read them all` : failed,
         latestChanges: changes.slice(0, LATEST).map(({ what, at: time, parts }) => ({ what, when: since(time, now), parts })),
       }
     })
@@ -166,13 +168,16 @@ type Direct = { errors: Snapshot<TrackedError[]> | null; monitors: Snapshot<Fail
 async function alertIn(id: string | undefined, slack: Snapshot<AlertGroup[]>, direct: Direct, state: OnCallState, now: number) {
   if (!id) return 'The question does not come from an alert'
   const groups = slack.state === 'ok' ? slack.data : []
-  const group = groups.find(
-    ({ key, latest, earlier }) => ruleOf(key) === id || [latest, ...earlier].some((alert) => alert.id === id),
-  )
+  const message = groups.find(({ latest, earlier }) => [latest, ...earlier].some((alert) => alert.id === id))
   // The same thing has one name in the three tools, so a message in Slack also finds what its tool says now.
-  const name = group ? ruleOf(group.key) : id
+  const name = message ? ruleOf(message.key) : id
   const error = direct.errors?.state === 'ok' ? direct.errors.data.find(({ key }) => key === name) : undefined
-  const monitor = direct.monitors?.state === 'ok' ? direct.monitors.data.find(({ key }) => key === name) : undefined
+  const watching = direct.monitors?.state === 'ok' ? direct.monitors.data.find(({ key }) => key === name) : undefined
+  // Without a message, it is about what has no alert of its own, unless one arrived since then.
+  const rows = watching ? splitMonitor(watching, groups) : []
+  const row = message ? rows.find(({ alert }) => alert === message) : (rows.find(({ alert }) => !alert) ?? rows[0])
+  const monitor = row?.monitor
+  const group = message ?? (row ? row.alert : groups.find(({ key }) => ruleOf(key) === id))
   const shown = error ?? monitor ?? group?.latest
   if (!shown) {
     return {
@@ -346,9 +351,8 @@ export async function portalData(state: OnCallState, questions: string[], alertI
   ])
   const asked = await alertIn(alertId, slack, { errors, monitors }, state, now)
   const groups = slack.state === 'ok' ? slack.data : []
-  const inSlack = (key: string) => {
+  const inSlack = (group: AlertGroup | null | undefined) => {
     if (slack.state === 'error') return 'not known, because Slack could not be read'
-    const group = groups.find((item) => ruleOf(item.key) === key)
     return group ? CARE[careOf(group, state, 'onCall', now).state] : 'no alert this week'
   }
   const slotNow = (slot: Slot) => {
@@ -381,11 +385,17 @@ export async function portalData(state: OnCallState, questions: string[], alertI
     openErrorsInSentry: errors
       ? told(errors, (data) => ({
           total: data.length,
-          latest: data.slice(0, LISTED_ERRORS).map((error) => ({ ...errorOf(error, now), alertInSlack: inSlack(error.key) })),
+          latest: data
+            .slice(0, LISTED_ERRORS)
+            .map((error) => ({ ...errorOf(error, now), alertInSlack: inSlack(groups.find(({ key }) => key === error.key)) })),
         }))
       : NOT_CHECKED,
     monitorsOfDatadogThatAreNotWell: monitors
-      ? told(monitors, (data) => data.map((monitor) => ({ ...monitorOf(monitor, now), alertInSlack: inSlack(monitor.key) })))
+      ? told(monitors, (data) =>
+          data
+            .flatMap((monitor) => splitMonitor(monitor, groups))
+            .map(({ monitor, alert }) => ({ ...monitorOf(monitor, now), alertInSlack: inSlack(alert) })),
+        )
       : NOT_CHECKED,
     products: results.map((result, index) => {
       const { product, health, releases, stage } = result

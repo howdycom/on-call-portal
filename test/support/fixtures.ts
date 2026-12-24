@@ -216,16 +216,22 @@ export const trackedError = (over: Partial<TrackedError> = {}): TrackedError => 
   ...over,
 })
 
-export const failingMonitor = (over: Partial<FailingMonitor> = {}): FailingMonitor => ({
-  key: 'datadog-1',
-  product: 'finder',
-  title: 'Search takes longer than 3 seconds',
-  state: 'failing',
-  parts: [],
-  since: ago(2),
-  url: 'https://datadog.test/1',
-  ...over,
-})
+/** Everything that it watches is as bad. For another case, `monitorWith`. */
+export const failingMonitor = (over: Partial<Omit<FailingMonitor, 'watched'>> = {}): FailingMonitor => {
+  const monitor = {
+    key: 'datadog-1',
+    product: 'finder' as const,
+    title: 'Search takes longer than 3 seconds',
+    state: 'failing' as const,
+    parts: [],
+    since: ago(2),
+    url: 'https://datadog.test/1',
+    ...over,
+  }
+  const { state, since } = monitor
+  const parts = monitor.parts.length > 0 ? monitor.parts : [null]
+  return { ...monitor, watched: parts.map((part) => ({ part, state, since })) }
+}
 
 export const mergedPull = (over: Partial<MergedPull> = {}): MergedPull => ({
   product: 'studio',

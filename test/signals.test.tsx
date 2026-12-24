@@ -3,6 +3,7 @@ import { cleanup, render } from '@testing-library/react'
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'vitest'
 import { NobodyHas, SignalGaps, SignalList } from '../src/components/signals.tsx'
+import { monitorWith } from '../src/lib/on-call/monitors.ts'
 import { failingMonitors, reasonOf, triage, volumeOf, type Signal } from '../src/lib/on-call/signals.ts'
 import { ago, broken, failingMonitor, finding, group, HOUR, NOW, ok, team, trackedError } from './support/fixtures.ts'
 import { wordsOf } from './support/pages.tsx'
@@ -169,6 +170,47 @@ test('a product counts the monitors that fail, except what its findings already 
   assert.deepEqual(count({ monitors, slack, findings }), [])
 })
 
+/** App A is close to failing, and app B fails. */
+const twoApps = monitorWith(failingMonitor({ title: 'The app is slow' }), [
+  { part: 'app:a', state: 'warning', since: ago(9 * 24) },
+  { part: 'app:b', state: 'failing', since: ago(1) },
+])
+
+test('a 👀 on one app of a monitor does not cover another one that fails and never arrived in Slack', () => {
+  const alert = { key: 'datadog-1-app-a', title: 'The app is slow on app:a', names: ['studio-thumbnails'] }
+  const monitors = ok([twoApps])
+  for (const reaction of [TAKEN, CLOSED]) {
+    const slack = ok([group({ ...alert, ...reaction })])
+    assert.deepEqual(ids(triage(known({ monitors, slack })).first), ['datadog-1'])
+  }
+  const slack = ok([group({ ...alert, ...TAKEN })])
+  const page = show({ monitors, slack })
+  assert.deepEqual(labels(page), ['Nobody said they are on these', 'Somebody is on these'])
+  const [alone, taken] = rowsOf(page)
+  assert.match(alone ?? '', /^Problem: The app is slowFailing for 1 h\..*app:b.*No alert in Slack/)
+  assert.match(taken ?? '', /^Needs a look: The app is slow on app:aClose to failing for 9 days\..*app:a.*Ana Paz is on it/)
+  assert.match(next({ monitors, slack }), /^1 to look at, and nobody said they are on it“The app is slow”, in Finder: failing for 1 h\./)
+  // The page can already tell about the first one, and the second one still counts for its product.
+  const findings = [finding({ part: 'studio-thumbnails' })]
+  assert.equal(failingMonitors(known({ monitors, slack, findings })).length, 1)
+  const both = ok([group(alert), group({ ...alert, key: 'datadog-1-app-b', title: 'The app is slow on app:b' })])
+  assert.equal(failingMonitors(known({ monitors, slack: both, findings: [finding({ part: 'studio-other' })] })).length, 1)
+})
+
+test('two old warnings of one monitor are two lines, each with its name', () => {
+  const since = ago(9 * 24)
+  const monitor = monitorWith(twoApps, ['app:a', 'app:b'].map((part) => ({ part, state: 'warning' as const, since })))
+  const slack = ok([group({ key: 'datadog-1-app-a', title: 'The app is slow on app:a', at: NOW - 100 * HOUR })])
+  const { later } = triage(known({ monitors: ok([monitor]), slack }))
+  assert.deepEqual(
+    later.monitors.map(({ key, title, parts }) => [key, title, parts]),
+    [
+      ['datadog-1-app-a', 'The app is slow on app:a', ['app:a']],
+      ['datadog-1', 'The app is slow', ['app:b']],
+    ],
+  )
+})
+
 test('what somebody closed comes back only if it goes on a day later', () => {
   const closedAt = (hours: number, error = trackedError()) => {
     const { first, closed } = triage(known({ errors: ok([error]), slack: ok([group({ ...CLOSED, at: NOW - hours * HOUR })]) }))
@@ -227,7 +269,7 @@ test('what is old and quiet can wait, and what Slack told in the last days never
 test('an alert that recovered in Slack does not count while its tool says that it fails', () => {
   const slack = ok([group({ key: 'datadog-1-app', recovered: true, ...TAKEN }), group({ key: 'bot', recovered: true })])
   const { first, taken } = triage(known({ monitors: ok([failingMonitor()]), slack }))
-  assert.deepEqual([ids(first), ids(taken)], [['datadog-1'], []])
+  assert.deepEqual([ids(first), ids(taken)], [['datadog-1-app'], []])
   assert.match(
     rowsOf(show({ monitors: ok([failingMonitor()]), slack }))[0] ?? '',
     /Recovered in SlackOn it\? Say so in #engineeringOpen in SlackOpen in Datadog$/,

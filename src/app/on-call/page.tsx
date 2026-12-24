@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { isCurrent } from '../../components/alerts.tsx'
 import { FindingList } from '../../components/findings.tsx'
 import { OnCallViews, onDuty, Team } from '../../components/on-call.tsx'
 import { StageList } from '../../components/releases.tsx'
@@ -27,7 +28,7 @@ export default async function OnCallPage() {
   const onCall = onDuty(state, 'onCall', now)
   const releases = onDuty(state, 'releases', now)
   const { first } = triage({ slack, errors, monitors, findings: open, state, now })
-  const allRead = gaps.length === 0 && errors?.state !== 'error' && monitors?.state !== 'error'
+  const allRead = gaps.length === 0 && isCurrent(errors, now) && isCurrent(monitors, now)
   const nothing = first.length === 0 ? 'Nothing to look at now' : 'Look at the other alerts'
   const readsSlack = slack.state === 'ok' && !slack.refreshError
   const unread = GUIDE.channels.filter(({ name, href }) => href && !(readsSlack && ALERT_CHANNELS.some((read) => read.name === name)))

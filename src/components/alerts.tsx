@@ -13,6 +13,10 @@ const HALF_DAY_MS = 12 * 3_600_000
 export const oldCopy = (copy: Snapshot<unknown>, now: number): number | null =>
   copy.state === 'ok' && (copy.refreshError || now - copy.at > OLD_COPY_MS) ? copy.at : null
 
+/** Whether something was read now. What the configuration does not have is not missing. */
+export const isCurrent = (copy: Snapshot<unknown> | null, now: number): boolean =>
+  copy === null || (copy.state === 'ok' && oldCopy(copy, now) === null)
+
 const TONES: Record<Care['state'], Tone> = { onIt: 'ok', other: 'info', waiting: 'warn', done: 'neutral' }
 
 export function careText({ state, who }: Care, responsible?: string): string {

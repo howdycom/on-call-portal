@@ -217,6 +217,8 @@ test('about an error, its numbers are above the answer from the beginning, and o
   )
   const [first, second] = screen.getAllByRole('button', { name: /^Explain this/ }) as [HTMLElement, HTMLElement]
   await user.click(first)
+  // The panel takes the focus a moment later, and what is written before that is lost.
+  await waitFor(() => assert.ok(document.activeElement === panel()))
   assert.ok(await within(log()).findByText('Reading the portal'))
   const facts = () => [...log().querySelectorAll('dl > div')].map((row) => [...row.children].map((part) => part.textContent))
   assert.deepEqual(facts(), [

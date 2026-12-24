@@ -92,12 +92,25 @@ const GOOD_NEWS = /^\s*:(white_check_mark|large_green_circle|tada|rocket):/
 const TITLE_LENGTH = 90
 const OUR_HOSTS = new Set(PRODUCTS.flatMap(({ endpoints }) => endpoints.map(({ url }) => new URL(url).host)))
 
+/** The long ids of clients and people, as Salesforce and most databases write them. */
+export const LONG_ID = /\b(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|(?=\w*\d)[A-Za-z0-9]{15,18})\b/gi
+/** A route inside a text. The “24/7” of a sentence is not one. */
+export const ROUTE = /(?<!\w)\/\S+/g
+
+/**
+ * Where something happens, without who it happened to: a piece of the route with a number is an id, except a version such as
+ * “v2”, and the “POST%20” that Sentry writes in some.
+ */
+export const withoutIds = (route: string) =>
+  route.replace(/[?#][^\s=]*=\S*/g, '').replace(/(?<=\/)(?!(?:v\d+|[A-Z]+%20)(?![\w.%-]))[^\s/]*\d[^\s/]*/g, '…')
+
 /** Clients and people can be inside the text of an error, and nobody needs them to know who is on it. */
 const withoutPrivate = (text: string) =>
   text
     .replace(/<(?:mailto:|https?:)[^>]*>|https?:\/\/\S+|[\w.+-]+@[\w-]+\.[\w.-]+/g, '…')
     .replace(/"[^"]*"|“[^”]*”/g, '…')
-    .replace(/\b(?=\w*\d)[A-Za-z0-9]{15,18}\b/g, '…')
+    .replace(LONG_ID, '…')
+    .replace(ROUTE, withoutIds)
 
 export const lineOf = (text: string) =>
   withoutPrivate(decode(text))

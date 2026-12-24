@@ -1,7 +1,7 @@
 import { cached } from '../cache.ts'
 import { PRODUCTS, SETTINGS, TTL } from '../config.ts'
 import { request, send } from '../http.ts'
-import { lineOf, shortTitle } from '../on-call/alerts.ts'
+import { lineOf, shortTitle, withoutIds } from '../on-call/alerts.ts'
 import type { SentrySettings } from '../settings.ts'
 import type { ErrorState, ProductId, Snapshot, TrackedError } from '../types.ts'
 
@@ -62,7 +62,7 @@ const errorOf = (issue: Issue, product: ProductId, days: number[], last24Hours: 
   product,
   name: issue.shortId,
   title: titleOf(issue),
-  place: lineOf(issue.culprit ?? '') || null,
+  place: lineOf(withoutIds(issue.culprit ?? '')) || null,
   state: STATES[issue.substatus ?? ''] ?? 'known',
   firstSeen: issue.lifetime?.firstSeen ?? issue.firstSeen,
   lastSeen: issue.lastSeen,

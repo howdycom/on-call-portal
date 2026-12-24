@@ -2,11 +2,14 @@ import { cached } from '../cache.ts'
 import { PRODUCTS, SETTINGS, TTL } from '../config.ts'
 import { request } from '../http.ts'
 import { lineOf, monitorTitle } from '../on-call/alerts.ts'
+import { monitorWith } from '../on-call/monitors.ts'
 import type { DatadogSettings } from '../settings.ts'
-import type { FailingMonitor, MonitorState, ProductId, Snapshot } from '../types.ts'
+import type { FailingMonitor, MonitorState, ProductId, Snapshot, Watched } from '../types.ts'
 
 export const DAYS_OF_EVENTS = 14
 const PAGE_SIZE = 100
+/** The most that Datadog gives at once. */
+const EVENTS_IN_A_PAGE = 1000
 const MAX_PAGES = 5
 
 export const DATADOG_NOT_CONNECTED = 'The portal is not connected to Datadog yet.'
@@ -27,12 +30,7 @@ interface Search {
   metadata: { page_count: number }
 }
 
-/** With the worst one first. */
-const STATES: [string, MonitorState][] = [
-  ['Alert', 'failing'],
-  ['Warn', 'warning'],
-  ['No Data', 'noData'],
-]
+const STATES: Record<string, MonitorState> = { Alert: 'failing', Warn: 'warning', 'No Data': 'noData' }
 /** What Datadog calls the whole monitor. */
 const WHOLE = new Set(['*', 'total'])
 
@@ -54,27 +52,18 @@ async function readGroups({ site }: DatadogSettings, token: string, monitors: st
   return groups
 }
 
-/** A monitor is as bad as the worst of what it watches, and it has been so since the first one that is like that. */
+function watchedIn({ group, status, last_nodata_ts: silent, last_triggered_ts: triggered }: Group): Watched[] {
+  const state = STATES[status]
+  if (!state) return []
+  const time = state === 'noData' ? silent : triggered
+  return [{ part: WHOLE.has(group) ? null : lineOf(group), state, since: time > 0 ? new Date(time * 1000).toISOString() : null }]
+}
+
 function monitorOf(groups: [Group, ...Group[]], product: ProductId, pages: string): FailingMonitor[] {
   const [{ monitor_id: id, monitor_name: name }] = groups
-  const found = STATES.find(([status]) => groups.some((group) => group.status === status))
-  if (!found) return []
-  const [status, state] = found
-  const those = groups.filter((group) => group.status === status)
-  const times = those
-    .map((group) => (state === 'noData' ? group.last_nodata_ts : group.last_triggered_ts))
-    .filter((time) => time > 0)
-  return [
-    {
-      key: `datadog-${id}`,
-      product,
-      title: monitorTitle(name),
-      state,
-      parts: those.filter(({ group }) => !WHOLE.has(group)).map(({ group }) => lineOf(group)),
-      since: times.length > 0 ? new Date(Math.min(...times) * 1000).toISOString() : null,
-      url: `${pages}/monitors/${id}`,
-    },
-  ]
+  const watched = groups.flatMap(watchedIn)
+  const about = { key: `datadog-${id}`, product, title: monitorTitle(name), url: `${pages}/monitors/${id}` }
+  return watched.length > 0 ? [monitorWith(about, watched)] : []
 }
 
 /** What fails, warns or has no data in the monitors of each product. The ones that somebody muted are left out. */
@@ -111,26 +100,36 @@ export async function getMonitors(options?: { force?: boolean }): Promise<Snapsh
 
 interface Events {
   data: { attributes: { timestamp: string; attributes: { status?: string; monitor_groups?: string[] } } }[]
+  /** Where the next page starts, if there is one. */
+  meta?: { page?: { after?: string } }
 }
 
 const CHANGES: Record<string, string> = { error: 'failed', warn: 'warned', ok: 'recovered' }
 
-/** Each time that a monitor failed or recovered in the last days, with the newest first. */
+/** Each time that a monitor failed or recovered in the last days, with the newest first, and whether there are older ones. */
 export async function loadMonitorChanges({ site }: DatadogSettings, key: string, token = process.env.ON_CALL_DATADOG_TOKEN) {
   if (!token) throw new Error(DATADOG_NOT_CONNECTED)
-  const { data } = await request<Events>('Datadog', `https://api.${site}/api/v2/events/search`, {
-    token,
-    method: 'POST',
-    body: {
-      filter: { query: `source:alert @monitor.id:${key.replace('datadog-', '')}`, from: `now-${DAYS_OF_EVENTS}d`, to: 'now' },
-      sort: '-timestamp',
-      page: { limit: PAGE_SIZE },
-    },
-  })
-  return data.flatMap(({ attributes: { timestamp, attributes } }) => {
+  const events: Events['data'] = []
+  let cursor: string | undefined
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const answer = await request<Events>('Datadog', `https://api.${site}/api/v2/events/search`, {
+      token,
+      method: 'POST',
+      body: {
+        filter: { query: `source:alert @monitor.id:${key.replace('datadog-', '')}`, from: `now-${DAYS_OF_EVENTS}d`, to: 'now' },
+        sort: '-timestamp',
+        page: { limit: EVENTS_IN_A_PAGE, ...(cursor ? { cursor } : {}) },
+      },
+    })
+    events.push(...answer.data)
+    cursor = answer.meta?.page?.after
+    if (!cursor) break
+  }
+  const changes = events.flatMap(({ attributes: { timestamp, attributes } }) => {
     const what = CHANGES[attributes.status ?? '']
     return what
       ? [{ what, at: timestamp, parts: (attributes.monitor_groups ?? []).filter((part) => !WHOLE.has(part)).map(lineOf) }]
       : []
   })
+  return { changes, more: cursor !== undefined }
 }

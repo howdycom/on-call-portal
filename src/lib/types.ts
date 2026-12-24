@@ -268,6 +268,13 @@ export interface TrackedError {
 /** Without data, nobody knows if what it watches is well. */
 export type MonitorState = 'failing' | 'warning' | 'noData'
 
+/** One of the things that a monitor watches, when it is not well. Without a part, it is the whole monitor. */
+export interface Watched {
+  part: string | null
+  state: MonitorState
+  since: string | null
+}
+
 /** A monitor of Datadog that does not say that everything is well. Its key is the beginning of the one of its alerts in Slack. */
 export interface FailingMonitor {
   key: string
@@ -278,4 +285,6 @@ export interface FailingMonitor {
   parts: string[]
   since: string | null
   url: string
+  /** Everything that is not well, also what is not as bad as the worst. */
+  watched: Watched[]
 }

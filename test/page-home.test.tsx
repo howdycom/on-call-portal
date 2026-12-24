@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { connect } from '../demo/network.mjs'
 import HomePage from '../src/app/page.tsx'
+import { writeDisk } from '../src/lib/cache.ts'
 import {
   ago,
   broken,
@@ -63,6 +64,29 @@ test('when all is well, the first page says so, with who is on it and the last r
 
   const calm = await serve(<HomePage {...search({ product: 'studio' })} />)
   assert.match(wordsOf(under(calm, 'Needs attention')), /No problems in what was checked.*cannot see the errors in Sentry/)
+
+  // Datadog and then Sentry stop answering. The copy from before had no problems, and that does not mean that all is well now.
+  for (const [host, key, name] of [
+    ['api.datadoghq.com', 'datadog-monitors', 'Datadog'],
+    ['sentry.io', 'sentry-errors', 'Sentry'],
+  ] as const) {
+    forget()
+    await writeDisk(key, { data: [], at: NOW - 2 * 60_000 })
+    connect(NOW, (address: string) => {
+      const from = new URL(address).host
+      if (from === host) return new Response('', { status: 503 })
+      return from === 'sentry.io' ? Response.json([]) : Response.json({ groups: [], metadata: { page_count: 1 } })
+    })
+    const attention = async () => wordsOf(under(await serve(<HomePage {...search({ product: 'studio' })} />), 'Needs attention'))
+    // The first visit has the copy, and the portal asks again behind it.
+    assert.match(await attention(), /Nothing needs attention/)
+    const later = await vi.waitUntil(async () => {
+      const words = await attention()
+      return words.includes('Nothing needs attention') ? null : words
+    })
+    assert.match(later, /No problems in what was checkedSome parts were not checked now\. They are listed below\./)
+    assert.match(later, new RegExp(`What is in ${name} is a copy from Tue 22 Dec, 10:58\\.$`))
+  }
 })
 
 test('what is wrong, what was fixed and what is not checked each have their own place', async () => {

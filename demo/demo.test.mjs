@@ -126,7 +126,7 @@ test('Sentry and Datadog have more than Slack, and each one can say what happene
       ['datadog-8807', 'failing'],
     ],
   )
-  assert.equal((await loadMonitorChanges(SETTINGS.datadog, 'datadog-8807', 'demo')).length, 5)
+  assert.equal((await loadMonitorChanges(SETTINGS.datadog, 'datadog-8807', 'demo')).changes.length, 5)
 })
 
 test('nothing outside the made-up company gets an answer', async () => {

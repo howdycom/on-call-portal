@@ -149,14 +149,34 @@ test('the history of a monitor says when it failed and recovered, and which part
       ],
     })
   })
-  assert.deepEqual(await loadMonitorChanges(DATADOG, 'datadog-77', 'token'), [
-    { what: 'recovered', at: iso(1), parts: ['app:a'] },
-    { what: 'warned', at: iso(2), parts: [] },
-    { what: 'failed', at: iso(3), parts: [] },
-  ])
+  assert.deepEqual(await loadMonitorChanges(DATADOG, 'datadog-77', 'token'), {
+    changes: [
+      { what: 'recovered', at: iso(1), parts: ['app:a'] },
+      { what: 'warned', at: iso(2), parts: [] },
+      { what: 'failed', at: iso(3), parts: [] },
+    ],
+    more: false,
+  })
   assert.deepEqual(asked, {
     filter: { query: 'source:alert @monitor.id:77', from: 'now-14d', to: 'now' },
     sort: '-timestamp',
-    page: { limit: 100 },
+    page: { limit: 1000 },
   })
+})
+
+test('the history of a monitor has every page, up to a limit, and says when there are more', async () => {
+  const historyOf = async (pages: number) => {
+    const asked: (string | undefined)[] = []
+    connect(NOW, (_address: string, init?: RequestInit) => {
+      const { cursor } = JSON.parse(String(init?.body)).page
+      asked.push(cursor)
+      const data = Array.from({ length: 100 }, () => ({ attributes: { timestamp: iso(1), attributes: { status: 'error' } } }))
+      return Response.json({ data, meta: asked.length < pages ? { page: { after: `page-${asked.length + 1}` } } : {} })
+    })
+    const { changes, more } = await loadMonitorChanges(DATADOG, 'datadog-77', 'token')
+    return { asked, failed: changes.length, more }
+  }
+  assert.deepEqual(await historyOf(2), { asked: [undefined, 'page-2'], failed: 200, more: false })
+  const long = await historyOf(9)
+  assert.deepEqual([long.asked.length, long.failed, long.more], [5, 500, true])
 })

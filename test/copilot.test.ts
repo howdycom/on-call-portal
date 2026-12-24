@@ -241,6 +241,50 @@ test('a question about a monitor has when it failed before, and one that is also
   assert.deepEqual(await about(message), both)
 })
 
+test('a question about one app of a monitor has nothing of another one, and a long history says that it is not whole', async () => {
+  const group = (name: string, status: string) => ({
+    monitor_id: 8801,
+    monitor_name: '[Shop] Payments are slow',
+    group: name,
+    status,
+    last_triggered_ts: NOW / 1000 - 3600,
+    last_nodata_ts: 0,
+  })
+  const failed = { attributes: { timestamp: new Date(NOW).toISOString(), attributes: { status: 'error', monitor_groups: ['app:b'] } } }
+  const warned = {
+    ts: `${NOW / 1000 - 600}.000100`,
+    bot_id: 'B1',
+    text: '<https://app.datadoghq.com/monitors/8801|Warn: [Shop] Payments are slow on app:a>',
+    reactions: [{ name: 'eyes', users: ['UADA00001'], count: 1 }],
+  }
+  const { idOf, threads } = await alertsOfAcme((url) => {
+    if (url.pathname === '/api/v1/monitor/groups/search') {
+      const groups = url.searchParams.get('query')?.includes('team:shop') ? [group('app:a', 'Warn'), group('app:b', 'Alert')] : []
+      return Response.json({ groups, metadata: { page_count: 1 } })
+    }
+    if (url.pathname === '/api/v2/events/search') return Response.json({ data: [failed], meta: { page: { after: 'more' } } })
+    if (url.pathname === '/api/conversations.replies') return Response.json({ ok: true, messages: [warned] })
+    return url.searchParams.get('channel') === 'C0000000002' ? Response.json({ ok: true, messages: [warned] }) : null
+  })
+  const alone = await about('datadog-8801')
+  assert.deepEqual([alone.title, alone.inDatadogNow.state, alone.inDatadogNow.parts], ['Payments are slow', 'fails', ['app:b']])
+  assert.deepEqual([alone.care, alone.inSlack, threads.length], [undefined, 'No message about it arrived in the alert channels in the last week', 0])
+  assert.equal(alone.history.timesItFailed, 'at least 5, because there are too many to read them all')
+
+  const taken = await about(idOf(/on app:a/))
+  assert.deepEqual([taken.title, taken.inDatadogNow.parts, threads.length], ['Payments are slow on app:a', ['app:a'], 1])
+  assert.match(taken.care, /👀/)
+
+  const { monitorsOfDatadogThatAreNotWell } = JSON.parse((await portalData(await readOnCall(), [])).now)
+  assert.deepEqual(
+    monitorsOfDatadogThatAreNotWell.map(({ parts, alertInSlack }: Record<string, unknown>) => [parts, alertInSlack]),
+    [
+      [['app:a'], taken.care],
+      [['app:b'], 'no alert this week'],
+    ],
+  )
+})
+
 test('an alert of a tool that the portal does not read says so', async () => {
   const down = {
     ts: `${NOW / 1000 - 600}.000100`,

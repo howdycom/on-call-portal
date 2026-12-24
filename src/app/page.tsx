@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { isCurrent } from '../components/alerts.tsx'
 import { FindingList } from '../components/findings.tsx'
 import { Team } from '../components/on-call.tsx'
 import { NobodyHas, SignalGaps } from '../components/signals.tsx'
@@ -73,8 +74,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   ])
   const { person: me } = await whoAmI(state)
   const { first } = triage({ slack, errors, monitors, findings: open, state, now, product: selected })
-  const unread = errors?.state === 'error' || monitors?.state === 'error'
-  const allRead = gaps.length === 0 && !unread
+  const allRead = gaps.length === 0 && isCurrent(errors, now) && isCurrent(monitors, now)
 
   return (
     <>
@@ -125,7 +125,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
               <p>
                 {allRead
                   ? 'Health checks, services, scheduled tasks, databases and releases all look fine.'
-                  : 'Some parts were not checked. They are listed below.'}
+                  : 'Some parts were not checked now. They are listed below.'}
               </p>
             </div>
           </div>

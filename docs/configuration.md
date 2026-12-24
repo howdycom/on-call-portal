@@ -165,7 +165,7 @@ The team, its turns and its phones are not here. They are changed in the portal,
 | `alert` | Which one: `datadog-` and the number of the monitor, for everything that it watches, `uptime-` and the name of the monitor in UptimeRobot, or `sentry-` and the number of the issue. It has to arrive in one of the `alertChannels` |
 | `says` | What the call says, in English. The text of the alert is never read aloud |
 
-When a monitor of Datadog watches several apps, the portal tells them apart by the title of each alert. Do not put in the name of the monitor something that changes, such as `{{value}}`, because then a recovery does not close its alert.
+When a monitor of Datadog watches several apps, the portal tells them apart by the title of each alert. Do not put in the name of the monitor something that changes, such as `{{value}}`, because then a recovery does not close its alert. The title also has to say which app it is, as Datadog does by itself with “on app:web” at the end. Without that, a 👀 counts for the whole monitor.
 
 ## The guide
 

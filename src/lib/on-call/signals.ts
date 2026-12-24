@@ -1,5 +1,6 @@
 import type { FailingMonitor, Finding, ProductId, Snapshot, TrackedError } from '../types.ts'
-import { alertAbout, careOf, LISTED_DAYS, ruleOf, type AlertGroup, type Care } from './alerts.ts'
+import { alertAbout, careOf, LISTED_DAYS, type AlertGroup, type Care } from './alerts.ts'
+import { splitMonitor } from './monitors.ts'
 import type { OnCallState } from './types.ts'
 
 const DAY = 86_400_000
@@ -104,9 +105,6 @@ interface Known {
 
 const dataOf = <T>(snapshot: Snapshot<T[]> | null) => (snapshot?.state === 'ok' ? snapshot.data : [])
 
-const openAbout = (key: string, alerts: AlertGroup[]) =>
-  alerts.filter((alert) => ruleOf(alert.key) === key && !alert.latest.recovered)
-
 /** The alerts that a finding already tells about. */
 const shownBy = (findings: Finding[], alerts: AlertGroup[]) =>
   new Set(findings.map((finding) => alertAbout(finding, alerts)?.key))
@@ -115,10 +113,9 @@ const shownBy = (findings: Finding[], alerts: AlertGroup[]) =>
 export function failingMonitors({ slack, monitors, findings }: Pick<Known, 'slack' | 'monitors' | 'findings'>) {
   const alerts = dataOf(slack)
   const shown = shownBy(findings, alerts)
-  return dataOf(monitors).filter(({ key, state }) => {
-    const open = openAbout(key, alerts)
-    return state === 'failing' && (open.length === 0 || open.some((alert) => !shown.has(alert.key)))
-  })
+  return dataOf(monitors).filter((monitor) =>
+    splitMonitor(monitor, alerts).some((row) => row.monitor.state === 'failing' && !(row.alert && shown.has(row.alert.key))),
+  )
 }
 
 /**
@@ -129,50 +126,33 @@ export function triage({ slack, errors, monitors, findings, state, now, product 
   const alerts = dataOf(slack)
   const shown = shownBy(findings, alerts)
 
-  const join = (key: string, error: TrackedError | null, monitor: FailingMonitor | null): Signal[] => {
-    const about = alerts.filter((alert) => ruleOf(alert.key) === key)
-    const open = openAbout(key, alerts)
-    const tool = (error ?? monitor) as TrackedError | FailingMonitor
-    const common = {
+  type Told = Partial<Pick<Signal, 'error' | 'monitor' | 'alert'>>
+  const signalOf = ({ error = null, monitor = null, alert = null }: Told): Signal => {
+    const open = alert !== null && !alert.latest.recovered
+    const tool = error ?? monitor ?? (alert as AlertGroup).latest
+    return {
+      id: alert?.key ?? tool.key,
       product: tool.product,
-      source: error ? 'Sentry' : 'Datadog',
+      source: error ? 'Sentry' : monitor ? 'Datadog' : (alert as AlertGroup).latest.source,
+      // The alert of a monitor says which of its apps it is about.
+      title: monitor && open ? alert.latest.title : tool.title,
       error,
-      monitor,
       reason: error && reasonOf(error, now),
-    }
-    if (open.length === 0) {
-      return [{ ...common, id: key, title: tool.title, alert: about[0] ?? null, care: null, recoveredInSlack: about.length > 0 }]
-    }
-    // A monitor can watch several apps, and each one has an alert of its own, with its own 👀 and the app in its title.
-    return open.map((alert) => ({
-      ...common,
-      id: alert.key,
-      title: error ? error.title : alert.latest.title,
+      monitor,
       alert,
-      care: careOf(alert, state, 'onCall', now),
-      recoveredInSlack: false,
-    }))
+      care: open ? careOf(alert, state, 'onCall', now) : null,
+      recoveredInSlack: alert !== null && !open,
+    }
   }
 
   const direct = [
-    ...dataOf(errors).flatMap((error) => join(error.key, error, null)),
-    ...dataOf(monitors).flatMap((monitor) => join(monitor.key, null, monitor)),
+    ...dataOf(errors).map((error) => signalOf({ error, alert: alerts.find(({ key }) => key === error.key) ?? null })),
+    ...dataOf(monitors).flatMap((monitor) => splitMonitor(monitor, alerts).map(signalOf)),
   ]
   const joined = new Set(direct.map(({ id }) => id))
   const onlySlack = alerts
     .filter(({ key, latest }) => !latest.recovered && !joined.has(key))
-    .map((alert): Signal => ({
-      id: alert.key,
-      product: alert.latest.product,
-      source: alert.latest.source,
-      title: alert.latest.title,
-      error: null,
-      reason: null,
-      monitor: null,
-      alert,
-      care: careOf(alert, state, 'onCall', now),
-      recoveredInSlack: false,
-    }))
+    .map((alert) => signalOf({ alert }))
     .filter((signal) => isRecent(signal, now))
 
   const all = [...direct, ...onlySlack]
@@ -189,7 +169,7 @@ export function triage({ slack, errors, monitors, findings, state, now, product 
       errors: later
         .flatMap(({ error }) => (error ? [{ ...error, week: volumeOf(error, now).week }] : []))
         .sort((a, b) => b.week - a.week),
-      monitors: later.flatMap(({ monitor }) => monitor ?? []),
+      monitors: later.flatMap(({ id, title, monitor }) => (monitor ? [{ ...monitor, key: id, title }] : [])),
     },
     closed: at('closed').length,
   }

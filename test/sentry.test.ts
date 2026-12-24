@@ -127,6 +127,35 @@ test('what Sentry leaves out does not break it, and an error of another project 
   assert.ok(asked.every((url) => !url.searchParams.has('environment')))
 })
 
+test('where an error happens never says which client it was', async () => {
+  const id = '3f2b8c1e-9d47-4a56-8e0b-7c1d2f3a4b5c'
+  const places = {
+    [`/customers/${id}/invoices`]: '/customers/…/invoices',
+    [`GET /customers/${id.toUpperCase()}`]: 'GET /customers/…',
+    'api/v2/customers/48213/invoices/7': 'api/v2/customers/…/invoices/…',
+    '/customers/acct_9fK2/orders?email=lee%40client.example&page=2': '/customers/…/orders',
+    '/customers/lee@client.example/orders': '/customers/…/orders',
+    '/customers/[id]/invoices': '/customers/[id]/invoices',
+    '/POST%20/api/customers/Lee%20Smith': '/POST%20/api/customers/…',
+    '?(app/checkout/page)': '?(app/checkout/page)',
+  }
+  sentrySays((_url, period) =>
+    Response.json(
+      period === '14d'
+        ? Object.keys(places).map((culprit, index) =>
+            issue(String(index), { culprit, title: `Error: HTTP 500 POST /customers/${id}/invoices` }),
+          )
+        : [],
+    ),
+  )
+  const errors = await loadErrors(SENTRY, 'token')
+  assert.deepEqual(
+    errors.map(({ place }) => place),
+    Object.values(places),
+  )
+  assert.ok(errors.every(({ title }) => title === 'HTTP 500 POST /customers/…/invoices'))
+})
+
 test('it follows the pages of Sentry, up to a limit', async () => {
   let page = 0
   const link = (results: boolean) =>

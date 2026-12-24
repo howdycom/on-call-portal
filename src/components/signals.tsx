@@ -6,7 +6,7 @@ import { channelFor, type AlertGroup } from '../lib/on-call/alerts.ts'
 import { triage, volumeOf, type Signal } from '../lib/on-call/signals.ts'
 import type { OnCallState } from '../lib/on-call/types.ts'
 import type { FailingMonitor, Finding, Snapshot, TrackedError } from '../lib/types.ts'
-import { CareBadge, oldCopy } from './alerts.tsx'
+import { CareBadge, isCurrent, oldCopy } from './alerts.tsx'
 import { DayStrip } from './charts.tsx'
 import { ExplainButton } from './copilot.tsx'
 import { Ago, Badge, Out, StatusIcon, type Tone } from './ui.tsx'
@@ -339,7 +339,7 @@ export function SignalList(props: SignalsProps) {
   const { first, taken, noData, later, closed } = triage(props)
   const direct = errors !== null || monitors !== null
   const readsSlack = slack.state === 'ok'
-  const allRead = [slack, errors, monitors].every((snapshot) => !snapshot || (snapshot.state === 'ok' && !oldCopy(snapshot, now)))
+  const allRead = [slack, errors, monitors].every((snapshot) => isCurrent(snapshot, now))
   const rows = (signals: Signal[]) => (
     <ul className="findings">
       {signals.map((signal) => (
@@ -458,11 +458,14 @@ export function SignalGaps({ slack, errors, monitors, now }: Pick<SignalsProps, 
     ...(errors?.state === 'error' ? ['the errors in Sentry'] : []),
     ...(monitors?.state === 'error' ? ['the monitors in Datadog'] : []),
   ]
-  const from = oldCopy(slack, now)
+  const copies = Object.entries({ Slack: slack, Sentry: errors, Datadog: monitors }).flatMap(([name, snapshot]) => {
+    const from = snapshot && oldCopy(snapshot, now)
+    return from ? [`What is in ${name} is a copy from ${formatDayClock(from)}.`] : []
+  })
   const words = [
     ...(slack.state === 'error' ? [`It is not known who is already on each problem. ${slack.error}`] : []),
     ...(unread.length > 0 ? [`The portal cannot see ${list(unread)}.`] : []),
-    ...(from ? [`What is in Slack is a copy from ${formatDayClock(from)}.`] : []),
+    ...copies,
   ]
   return words.length > 0 ? <p className="team-note">{words.join(' ')}</p> : null
 }
