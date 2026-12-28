@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
-import { Pull, PullsHead } from '../../../components/pulls.tsx'
+import { PullList, PullsHead } from '../../../components/pulls.tsx'
 import { Ago, Section, StaleNotice, Unavailable, Updated } from '../../../components/ui.tsx'
 import { PULL_WINDOW_DAYS } from '../../../lib/config.ts'
 import { formatDuration, formatNumber, list, plural } from '../../../lib/format.ts'
@@ -11,56 +11,10 @@ import type { MergedRepair, RepairedPull } from '../../../lib/types.ts'
 
 export const metadata: Metadata = { title: 'Repaired pull requests' }
 
-/** The rest stays folded. */
-const SHOWN = 5
 const HOUR = 3_600_000
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 const hoursToMerge = ({ repairedAt, mergedAt }: MergedRepair) => Math.max(0, Date.parse(mergedAt) - Date.parse(repairedAt)) / HOUR
-
-type Of<T> = T & { product: string }
-
-function List<T extends RepairedPull | MergedRepair>({
-  title,
-  pulls,
-  none,
-  end,
-  children,
-}: {
-  title: string
-  pulls: Of<T>[]
-  none: string
-  end?: string | null
-  children: (pull: T) => ReactNode
-}) {
-  const items = (some: Of<T>[]) => (
-    <ul className="queue-list">
-      {some.map((pull) => (
-        <li key={pull.url}>
-          <Pull pull={pull} product={pull.product}>
-            {children(pull)}
-          </Pull>
-        </li>
-      ))}
-    </ul>
-  )
-  return (
-    <article className="card queue">
-      <header>
-        <h3>{title}</h3>
-        <span className="updated">{formatNumber(pulls.length)}</span>
-      </header>
-      {pulls.length > 0 ? items(pulls.slice(0, SHOWN)) : <p className="muted">{none}</p>}
-      {pulls.length > SHOWN ? (
-        <details className="fold">
-          <summary>{formatNumber(pulls.length - SHOWN)} more</summary>
-          {items(pulls.slice(SHOWN))}
-        </details>
-      ) : null}
-      {end ? <p className="sub">{end}</p> : null}
-    </article>
-  )
-}
 
 const Stat = ({ title, value, children }: { title: string; value: string; children: ReactNode }) => (
   <dl className="stat">
@@ -99,10 +53,10 @@ export default async function RepairsPage({ searchParams }: { searchParams: Sear
   // One that nobody knows when it was repaired goes first.
   const since = ({ repairedAt }: RepairedPull) => (repairedAt ? Date.parse(repairedAt) : 0)
   const waiting = read
-    .flatMap(({ product, waiting: pulls }) => pulls.map((pull) => ({ ...pull, product })))
+    .flatMap(({ product, waiting: pulls }) => pulls.map((pull) => ({ ...pull, from: product })))
     .sort((a, b) => since(a) - since(b))
   const merged = read
-    .flatMap(({ product, merged: pulls }) => pulls.map((pull) => ({ ...pull, product })))
+    .flatMap(({ product, merged: pulls }) => pulls.map((pull) => ({ ...pull, from: product })))
     .sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt))
   const oldest = waiting.find(({ repairedAt }) => repairedAt)?.repairedAt
   const free = merged.filter(({ held }) => !held).length
@@ -150,7 +104,7 @@ export default async function RepairsPage({ searchParams }: { searchParams: Sear
 
       {read.length > 0 ? (
         <div className="queues section">
-          <List<RepairedPull> title="Wait for a person" pulls={waiting} none="Nothing waits for a person.">
+          <PullList<RepairedPull> title="Wait for a person" pulls={waiting} none="Nothing waits for a person.">
             {({ repairedAt, reason }) => (
               <>
                 {repairedAt ? (
@@ -161,8 +115,8 @@ export default async function RepairsPage({ searchParams }: { searchParams: Sear
                 {reason}
               </>
             )}
-          </List>
-          <List<MergedRepair>
+          </PullList>
+          <PullList<MergedRepair>
             title="Merged after a repair"
             pulls={merged}
             none={`None in ${days}.`}
@@ -174,7 +128,7 @@ export default async function RepairsPage({ searchParams }: { searchParams: Sear
                 {!pull.held ? 'Not held' : pull.approved ? 'Held, then approved' : 'Held for review'}
               </>
             )}
-          </List>
+          </PullList>
         </div>
       ) : null}
     </>

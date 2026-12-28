@@ -238,6 +238,7 @@ export const mergedPull = (over: Partial<MergedPull> = {}): MergedPull => ({
   number: 10,
   bot: false,
   readyAt: ago(30),
+  firstApprovedAt: ago(8),
   approvedAt: ago(8),
   mergedAt: ago(6),
   ...over,
@@ -253,6 +254,7 @@ export const openPull = (over: Partial<OpenPull> = {}): OpenPull => ({
   readyAt: ago(20),
   waiting: 'review',
   reason: 'Needs review',
+  approved: null,
   ...over,
 })
 

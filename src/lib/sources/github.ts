@@ -1,9 +1,9 @@
-import { productOf, PULL_WINDOW_DAYS, SETTINGS, TIME_ZONE, type ProductConfig } from '../config.ts'
+import { productOf, SETTINGS, TIME_ZONE, TREND_WEEKS, type ProductConfig } from '../config.ts'
 import { readDisk, writeDisk } from '../cache.ts'
 import { mapLimit } from '../http.ts'
 import { latestOf } from '../merge-queue.ts'
 import { addDays } from '../on-call/calendar.ts'
-import { classifyWaiting } from '../pull-math.ts'
+import { classifyWaiting, whyNotMerged } from '../pull-math.ts'
 import type { ReleaseSettings } from '../settings.ts'
 import type { MergedPull, OpenPull, ProductId, Release, ReleaseInfo, WaitingChange } from '../types.ts'
 import { dayIn, momentOf } from '../zone.ts'
@@ -218,57 +218,87 @@ interface PullNode {
   reviews?: { nodes: { createdAt: string; author: { __typename: string } | null }[] }
   reviewDecision?: string | null
   mergeable?: string | null
+  baseRefName?: string
+  labels?: { nodes: { name: string }[] }
   commits?: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] }
 }
 
 const BASE_FIELDS = `number title url createdAt mergedAt author{login __typename} timelineItems(first:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}`
-const MERGED = `${BASE_FIELDS} reviews(first:50,states:[APPROVED]){nodes{createdAt author{__typename}}}`
-const OPEN = `${BASE_FIELDS} reviewDecision mergeable commits(last:1){nodes{commit{statusCheckRollup{state}}}}`
+const APPROVALS = 'reviews(last:50,states:[APPROVED]){nodes{createdAt author{__typename}}}'
+const MERGED = `${BASE_FIELDS} ${APPROVALS}`
+const OPEN = `${BASE_FIELDS} ${APPROVALS} baseRefName labels(first:50){nodes{name}} reviewDecision mergeable commits(last:1){nodes{commit{statusCheckRollup{state}}}}`
 
 const BOT_LOGINS = new Set(['dependabot', ...SETTINGS.bots])
 const isBot = (author: PullNode['author']) => !author || author.__typename !== 'User' || BOT_LOGINS.has(author.login)
 const readyAt = (node: PullNode) => node.timelineItems.nodes[0]?.createdAt ?? node.createdAt
+
+/** When people approved it, with the first time at the beginning. */
+const approvalsOf = (node: PullNode): string[] =>
+  (node.reviews?.nodes ?? [])
+    .filter((review) => review.author?.__typename === 'User')
+    .map((review) => review.createdAt)
+    .sort()
 
 export const dayKey = (time: number | string) => dayIn(new Date(time).getTime(), TIME_ZONE)
 
 export const recentDays = (count: number, now = Date.now()) =>
   Array.from({ length: count }, (_, index) => dayKey(now - (count - 1 - index) * 86_400_000))
 
-async function mergedOn(product: ProductConfig, day: string, closed: boolean): Promise<MergedPull[]> {
-  const key = `merged-${product.id}-${day}`
-  if (closed) {
-    const known = await readDisk<MergedPull[]>(key)
-    if (known) return known.data
-  }
-  const midnight = momentOf(day, 0, TIME_ZONE)
-  const range = `${inSeconds(midnight)}..${inSeconds(momentOf(addDays(day, 1), 0, TIME_ZONE) - 1000)}`
+// The copies of before the first approval was read have other names, so that they are not used.
+const mergedKey = (id: ProductId, day: string) => `merged-approvals-${id}-${day}`
+
+async function mergedBetween(product: ProductConfig, first: string, last: string): Promise<MergedPull[]> {
+  const range = `${inSeconds(momentOf(first, 0, TIME_ZONE))}..${inSeconds(momentOf(addDays(last, 1), 0, TIME_ZONE) - 1000)}`
   const nodes = await searchPulls<PullNode>(MERGED, `repo:${product.repo} is:pr is:merged base:${product.mergeBranch} merged:${range}`)
-  const pulls = nodes.map((node): MergedPull => {
-    const approvals = (node.reviews?.nodes ?? []).filter((review) => review.author?.__typename === 'User')
+  return nodes.map((node) => {
+    const approvals = approvalsOf(node)
     return {
       product: product.id,
       number: node.number,
       bot: isBot(node.author),
       readyAt: readyAt(node),
-      approvedAt:
-        approvals
-          .map((review) => review.createdAt)
-          .sort()
-          .at(-1) ?? null,
-      mergedAt: node.mergedAt ?? node.createdAt,
+      firstApprovedAt: approvals[0] ?? null,
+      approvedAt: approvals.at(-1) ?? null,
+      mergedAt: node.mergedAt as string,
     }
   })
-  if (closed) await writeDisk(key, { data: pulls, at: Date.now() })
-  return pulls
 }
 
-/** Two windows, so every time can be compared with the one before. Closed days never change and stay on disk. */
+const DAYS_AT_ONCE = 7
+
+/** Puts days in groups to ask for each one at once. The days of a group follow each other. */
+export function daysTogether(days: string[]): string[][] {
+  const groups: string[][] = []
+  for (const day of days) {
+    const group = groups.at(-1)
+    if (group && group.length < DAYS_AT_ONCE && addDays(group.at(-1) as string, 1) === day) group.push(day)
+    else groups.push([day])
+  }
+  return groups
+}
+
+/**
+ * Closed days never change and stay on disk. The rest is asked for by weeks, because GitHub answers one long question much
+ * sooner than many short ones at the same time.
+ */
 export async function loadMergedPulls(id: ProductId): Promise<MergedPull[]> {
-  const days = recentDays(PULL_WINDOW_DAYS * 2)
-  const today = days.at(-1)
-  const yesterday = days.at(-2)
-  const perDay = await mapLimit(days, 6, (day) => mergedOn(productOf(id), day, day !== today && day !== yesterday))
-  return perDay.flat()
+  const product = productOf(id)
+  const days = recentDays(TREND_WEEKS * 7)
+  const open = days.slice(-2)
+  const perDay = new Map<string, MergedPull[]>()
+  for (const day of days.slice(0, -2)) {
+    const known = await readDisk<MergedPull[]>(mergedKey(id, day))
+    if (known) perDay.set(day, known.data)
+  }
+  await mapLimit(daysTogether(days.filter((day) => !perDay.has(day))), 3, async (group) => {
+    const pulls = await mergedBetween(product, group[0] as string, group.at(-1) as string)
+    for (const day of group) {
+      const own = pulls.filter((pull) => dayKey(pull.mergedAt) === day)
+      perDay.set(day, own)
+      if (!open.includes(day)) await writeDisk(mergedKey(id, day), { data: own, at: Date.now() })
+    }
+  })
+  return days.flatMap((day) => perDay.get(day) as MergedPull[])
 }
 
 const OPEN_RANGE_DAYS = [3, 10, 30]
@@ -294,18 +324,24 @@ export async function loadOpenPulls(id: ProductId): Promise<OpenPull[]> {
       ),
     )
   ).flat()
-  return nodes.map((node) => ({
-    product: id,
-    number: node.number,
-    title: node.title,
-    url: node.url,
-    author: node.author?.login ?? null,
-    bot: isBot(node.author),
-    readyAt: readyAt(node),
-    ...classifyWaiting({
+  return nodes.map((node) => {
+    const signals = {
       reviewDecision: node.reviewDecision ?? null,
       mergeable: node.mergeable ?? null,
       checks: node.commits?.nodes[0]?.commit.statusCheckRollup?.state ?? null,
-    }),
-  }))
+    }
+    const labels = (node.labels?.nodes ?? []).map(({ name }) => name)
+    const at = signals.reviewDecision === 'APPROVED' && node.baseRefName === product.mergeBranch && approvalsOf(node).at(-1)
+    return {
+      product: id,
+      number: node.number,
+      title: node.title,
+      url: node.url,
+      author: node.author?.login ?? null,
+      bot: isBot(node.author),
+      readyAt: readyAt(node),
+      ...classifyWaiting(signals),
+      approved: at ? { at, why: whyNotMerged(signals, labels, product.mergeQueue) } : null,
+    }
+  })
 }

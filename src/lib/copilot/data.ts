@@ -9,9 +9,8 @@ import { readThread } from '../on-call/thread.ts'
 import type { OnCallState, Slot } from '../on-call/types.ts'
 import { loadOverview } from '../overview.ts'
 import { partOf } from '../parts.ts'
-import { approvalToMerge, mergeToProduction, readyToMerge } from '../pull-math.ts'
+import { approvedOf, journeyOf, recentOnes, STEP_LABEL, trendOf } from '../pull-times.ts'
 import { DAYS_OF_EVENTS, loadMonitorChanges } from '../sources/datadog.ts'
-import { dayKey, recentDays } from '../sources/github.ts'
 import { getMergeQueue } from '../sources/merge-queue.ts'
 import { getRepairs } from '../sources/repairs.ts'
 import { loadError } from '../sources/sentry.ts'
@@ -277,14 +276,48 @@ const duration = (value: Distribution | null) =>
 
 /** The same numbers as in the page: the last days, without bots, and never for one person. */
 function timesOf(merged: MergedPull[], releases: Snapshot<ReleaseInfo>, now: number) {
-  const [firstDay] = recentDays(PULL_WINDOW_DAYS, now) as [string]
-  const pulls = merged.filter((pull) => !pull.bot && dayKey(pull.mergedAt) >= firstDay)
+  const pulls = recentOnes(merged, now)
+  const journey = releases.state === 'ok' ? journeyOf(pulls, releases.data.releases) : null
+  const trend = trendOf(merged, now)
   return {
     days: PULL_WINDOW_DAYS,
     merged: pulls.length,
-    readyToMerged: duration(readyToMerge(pulls)),
-    approvedToMerged: duration(approvalToMerge(pulls)),
-    mergedToProduction: releases.state === 'ok' ? duration(mergeToProduction(pulls, releases.data.releases)) : null,
+    readyToProduction: journey && {
+      ...duration(journey.total),
+      whereTheTimeGoes: journey.steps.map(({ id, share, median }) => ({
+        step: STEP_LABEL[id],
+        shareOfTheTime: formatPercent(share),
+        median: formatDuration(median),
+      })),
+    },
+    approvedToMerged: {
+      inTheLastDays: duration(trend.now),
+      inTheWeeksBefore: duration(trend.before),
+      comparedWithBefore: trend.change ?? 'Too few to tell',
+      medianByWeek: trend.weeks.map(({ from, to, merged: count, median }) => ({
+        from,
+        to,
+        merged: count,
+        median: median === null ? 'Too few to tell' : formatDuration(median),
+      })),
+    },
+  }
+}
+
+function approvedAndOpenOf(pulls: OpenPull[], now: number) {
+  const { total, stuck, reasons } = approvedOf(pulls, now)
+  return {
+    total,
+    approvedOverADayAgo: stuck.length,
+    whyTheyAreStillOpen: reasons,
+    oldestApproval: stuck.slice(0, LISTED_PULLS).map(({ number, title, author, approved, url }) => ({
+      number,
+      title,
+      author,
+      approvedSince: at(approved.at),
+      why: approved.why,
+      url,
+    })),
   }
 }
 
@@ -452,6 +485,7 @@ export async function portalData(state: OnCallState, questions: string[], alertI
         mergeQueue: queue ? told(queue, queueOf) : 'It has no merge queue',
         repairedPullRequests: repairs ? told(repairs, repairsOf) : 'No bot repairs its pull requests',
         openPullRequests: told(openPulls, openOf),
+        approvedAndStillOpen: told(openPulls, (data) => approvedAndOpenOf(data, now)),
         howLongChangesTake: told(merged, (data) => timesOf(data, releases, now)),
       }
     }),

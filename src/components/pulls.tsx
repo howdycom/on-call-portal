@@ -86,3 +86,52 @@ export function Pull({ pull, product, children }: { pull: Omit<QueuedPull, 'reas
     </div>
   )
 }
+
+/** The rest stays folded. */
+const SHOWN = 5
+
+/** Some pull requests in a card, with the first ones in sight. */
+export function PullList<T extends Omit<QueuedPull, 'reason'>>({
+  title,
+  count,
+  pulls,
+  none,
+  end,
+  children,
+}: {
+  title: string
+  /** What goes next to the title. How many there are, if nothing is said. */
+  count?: ReactNode
+  pulls: (T & { from?: string })[]
+  none: string
+  end?: string | null
+  children: (pull: T) => ReactNode
+}) {
+  const items = (some: typeof pulls) => (
+    <ul className="queue-list">
+      {some.map((pull) => (
+        <li key={pull.url}>
+          <Pull pull={pull} product={pull.from}>
+            {children(pull)}
+          </Pull>
+        </li>
+      ))}
+    </ul>
+  )
+  return (
+    <article className="card queue">
+      <header>
+        <h3>{title}</h3>
+        <span className="updated">{count ?? formatNumber(pulls.length)}</span>
+      </header>
+      {pulls.length > 0 ? items(pulls.slice(0, SHOWN)) : <p className="muted">{none}</p>}
+      {pulls.length > SHOWN ? (
+        <details className="fold">
+          <summary>{formatNumber(pulls.length - SHOWN)} more</summary>
+          {items(pulls.slice(SHOWN))}
+        </details>
+      ) : null}
+      {end ? <p className="sub">{end}</p> : null}
+    </article>
+  )
+}

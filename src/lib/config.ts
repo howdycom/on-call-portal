@@ -57,6 +57,8 @@ export const SLACK_URL = SETTINGS.slackUrl
 export const DIRECT_SOURCES = [...(SETTINGS.sentry ? ['Sentry'] : []), ...(SETTINGS.datadog ? ['Datadog'] : [])]
 
 export const PULL_WINDOW_DAYS = 14
+/** How far back the trend of the times goes. The last two weeks are the window above. */
+export const TREND_WEEKS = 8
 export const OLD_PULL_DAYS = 7
 
 export const THRESHOLDS = {

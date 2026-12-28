@@ -88,11 +88,3 @@ export function describeSchedule(schedule: string, zone: string | null, now: num
     .map((expression) => describeOne(expression, shift))
     .join('; ')
 }
-
-/** "Slower than before (14 h)": the change in words, or that there is hardly any. */
-export function describeChange(hours: number, before: number | null): string {
-  if (before === null) return 'No earlier data'
-  const change = hours - before
-  if (Math.abs(change) <= Math.max(before * 0.1, 1 / 60)) return `About the same as before (${formatDuration(before)})`
-  return `${change > 0 ? 'Slower' : 'Faster'} than before (${formatDuration(before)})`
-}

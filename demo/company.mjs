@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto'
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
-const HISTORY_DAYS = 42
+/** A bit more than the eight weeks of the page of times, so that the first ones also have their release. */
+const HISTORY_DAYS = 63
 
 const iso = (time) => new Date(time).toISOString()
 /** A number from 0 to 1 that is always the same for the same words, so that a chart does not change on every refresh. */
@@ -92,6 +93,12 @@ export function zipOf(name, text) {
   return Buffer.concat([header, title, content, directory, title])
 }
 
+/** The number of the last pull request that was merged in each product. */
+const NEWEST = { 'acme/shop': 1481, 'acme/studio': 1385, 'acme/finder': 1300 }
+
+/** How much longer than before an approved change waits to be merged in the last two weeks. */
+const LATELY = { 'acme/shop': 2.6, 'acme/studio': 0.4, 'acme/finder': 1 }
+
 /** Every change of a product in the last weeks, with the newest first. Fewer are merged at the weekend. */
 function changesOf(repo, now, perDay) {
   const changes = []
@@ -100,15 +107,18 @@ function changesOf(repo, now, perDay) {
     const count = Math.round(perDay * (weekend ? 0.2 : 0.7 + chance(repo, day, 'count') * 0.6))
     for (let index = 0; index < count; index++) {
       const mergedAt = now - day * DAY - (0.3 + index + chance(repo, day, index, 'merged') * 0.6) * (10 / Math.max(count, 1)) * HOUR
-      const wait = (1 + chance(repo, day, index, 'wait') ** 3 * 60) * HOUR
-      changes.push({ mergedAt, readyAt: mergedAt - wait, approvedAt: mergedAt - wait * (0.1 + chance(repo, day, index, 'ok') * 0.5) })
+      const wait = (0.5 + chance(repo, day, index, 'wait') ** 3 * 24) * HOUR * (day < 14 ? LATELY[repo] : 1)
+      const again = chance(repo, day, index, 'again') < 0.35 ? chance(repo, day, index, 'more') * 12 * HOUR : 0
+      const review = (0.2 + chance(repo, day, index, 'review') ** 3 * 16) * HOUR
+      const approvals = [mergedAt - wait - again, mergedAt - wait]
+      changes.push({ mergedAt, approvals, readyAt: mergedAt - wait - again - review })
     }
   }
   return changes
     .sort((a, b) => b.mergedAt - a.mergedAt)
-    .map((change, index, all) => ({
+    .map((change, index) => ({
       ...change,
-      number: 1200 + all.length - index,
+      number: NEWEST[repo] - index,
       sha: createHash('sha1').update(`${repo} ${index} ${change.mergedAt}`).digest('hex'),
       title: TITLES[repo][index % TITLES[repo].length],
       author: pick(PEOPLE, repo, index, 'author'),
@@ -226,7 +236,8 @@ export function company(now) {
     closedAt: change.mergedAt ? iso(change.mergedAt) : null,
     author: { login: change.author, __typename: 'User' },
     timelineItems: { nodes: [{ createdAt: iso(change.readyAt) }] },
-    reviews: { nodes: change.mergedAt ? [{ createdAt: iso(change.approvedAt), author: { __typename: 'User' } }] : [] },
+    reviews: { nodes: change.approvals.map((time) => ({ createdAt: iso(time), author: { __typename: 'User' } })) },
+    labels: { nodes: [...(change.queued ? [READY] : []), ...(change.labels ?? [])].map((name) => ({ name })) },
     baseRefName: { 'acme/shop': 'develop', 'acme/studio': 'main', 'acme/finder': 'staging' }[repo],
     isDraft: false,
     mergeCommit: change.sha ? { oid: change.sha } : null,
@@ -237,16 +248,21 @@ export function company(now) {
   const openChanges = Object.fromEntries(
     Object.keys(changes).map((repo) => [
       repo,
-      Array.from({ length: { 'acme/shop': 14, 'acme/studio': 9, 'acme/finder': 5 }[repo] }, (_, index) => ({
-        number: 1700 + index * 3,
-        title: TITLES[repo][(index * 3 + 1) % TITLES[repo].length],
-        author: pick(PEOPLE, repo, index, 'open'),
-        readyAt: now - (2 + chance(repo, index, 'age') ** 3 * 400) * HOUR,
-        reviewDecision: pick(['APPROVED', 'REVIEW_REQUIRED', 'REVIEW_REQUIRED', 'CHANGES_REQUESTED'], repo, index, 'review'),
-        mergeable: index % 6 === 5 ? 'CONFLICTING' : 'MERGEABLE',
-        checks: index % 7 === 3 ? 'FAILURE' : 'SUCCESS',
-        ...QUEUED[repo]?.[index],
-      })),
+      Array.from({ length: { 'acme/shop': 14, 'acme/studio': 9, 'acme/finder': 5 }[repo] }, (_, index) => {
+        const readyAt = now - (2 + chance(repo, index, 'age') ** 3 * 400) * HOUR
+        const change = {
+          number: 1700 + index * 3,
+          title: TITLES[repo][(index * 3 + 1) % TITLES[repo].length],
+          author: pick(PEOPLE, repo, index, 'open'),
+          readyAt,
+          reviewDecision: pick(['APPROVED', 'REVIEW_REQUIRED', 'REVIEW_REQUIRED', 'CHANGES_REQUESTED'], repo, index, 'review'),
+          mergeable: index % 6 === 5 ? 'CONFLICTING' : 'MERGEABLE',
+          checks: index % 7 === 3 ? 'FAILURE' : 'SUCCESS',
+          ...QUEUED[repo]?.[index],
+        }
+        const approvedAt = readyAt + (now - readyAt) * (0.1 + chance(repo, index, 'approved') * 0.4)
+        return { ...change, approvals: change.reviewDecision === 'APPROVED' ? [approvedAt] : [] }
+      }),
     ]),
   )
 
