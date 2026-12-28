@@ -567,6 +567,11 @@ h3 {
   margin-top: 8px;
 }
 
+.watched-elsewhere {
+  margin-top: 12px;
+  color: var(--muted);
+}
+
 .notice strong,
 .gaps strong {
   font-weight: 600;

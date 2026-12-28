@@ -25,6 +25,8 @@ function collect<T>(loaded: Loaded[], pick: (health: ProductHealth) => Snapshot<
   return { rows, failures }
 }
 
+const found = ({ rows, failures }: { rows: unknown[]; failures: unknown[] }) => rows.length + failures.length > 0
+
 const Failures = ({ failures, what }: { failures: { id: ProductId; error: string }[]; what: string }) =>
   failures.map(({ id, error }) => <Unavailable key={id} what={`${productOf(id).name} ${what}`} detail={error} />)
 
@@ -189,12 +191,14 @@ export default async function HealthPage({ searchParams }: { searchParams: Searc
   const missing = products.flatMap((product) => (product.missing ? [{ name: product.name, detail: product.missing }] : []))
   const notRead = (what: string) =>
     missing.map(({ name, detail }) => <Unavailable key={name} what={`${name} ${what}`} detail={detail} />)
+  const elsewhere = products.flatMap(({ id, watchedElsewhere }) => (watchedElsewhere ? [{ id, text: watchedElsewhere }] : []))
   const badService = (service: ServiceHealth) => !service.ready || errorFinding(service) !== null
   const badTask = (task: TaskHealth) => taskFinding(task, now) !== null
 
   const sections = [
     {
       key: 'endpoints',
+      shown: found(endpoints),
       problems: endpoints.rows.filter((check) => !check.up).length,
       body: (
         <Section title="Health checks" note="Asked by the portal, from outside.">
@@ -224,6 +228,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Searc
     },
     {
       key: 'services',
+      shown: found(services) || missing.length + elsewhere.length > 0,
       problems: services.rows.filter((service) => badService(service) && errorFinding(service)?.severity !== 'recovered').length,
       body: (
         <Section title="Services" note="Last 24 hours.">
@@ -238,11 +243,17 @@ export default async function HealthPage({ searchParams }: { searchParams: Searc
             />
           ) : null}
           {notRead('services')}
+          {elsewhere.map(({ id, text }) => (
+            <p key={id} className="watched-elsewhere">
+              {text}
+            </p>
+          ))}
         </Section>
       ),
     },
     {
       key: 'tasks',
+      shown: found(tasks) || missing.length > 0,
       problems: tasks.rows.filter(badTask).length,
       body: (
         <Section title="Scheduled tasks" note={`${TIME_ZONE_LABEL}.`}>
@@ -262,6 +273,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Searc
     },
     {
       key: 'databases',
+      shown: found(databases),
       problems: databaseFindings(databases.rows).length,
       body: (
         <Section title="Databases" note="Average of the last 30 minutes.">
@@ -305,7 +317,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Searc
       ),
     },
   ]
-  const ordered = [...sections].sort((a, b) => Number(b.problems > 0) - Number(a.problems > 0))
+  const ordered = sections.filter(({ shown }) => shown).sort((a, b) => Number(b.problems > 0) - Number(a.problems > 0))
 
   return (
     <>

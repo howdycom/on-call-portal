@@ -69,7 +69,9 @@ test('a product without Google Cloud has no services, tasks or databases to read
 test('without Sentry and Datadog nothing asks them, and the copilot knows that they are not checked', async () => {
   connect(NOW, () => new Response('', { status: 500 }))
   assert.deepEqual([await getErrors(), await getMonitors()], [null, null])
-  assert.doesNotMatch(wordsOf(await serve(<HealthPage {...search()} />)), /Sentry|Datadog/)
+  const health = await serve(<HealthPage {...search()} />)
+  assert.doesNotMatch(wordsOf(health), /Sentry|Datadog/)
+  assert.deepEqual(getAllByRole(health, 'heading', { level: 2 }).map(wordsOf), ['Health checks'])
   const { now, alert } = await portalData(await readOnCall(), [], 'sentry-1')
   const { openErrorsInSentry, monitorsOfDatadogThatAreNotWell } = JSON.parse(now)
   assert.deepEqual([openErrorsInSentry, monitorsOfDatadogThatAreNotWell], Array(2).fill('Not checked by the portal'))

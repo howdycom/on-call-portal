@@ -107,7 +107,7 @@ Without a key there is no copilot, and the rest of the portal is the same. The d
 
 - It only calls about alerts that arrive in Slack. If the portal, Slack or Twilio is down, nobody is called, so let something else watch the portal itself.
 - A call cannot be answered with a key. To take an alert, react to it in Slack.
-- It only checks services, tasks and databases on Google Cloud. For a product that runs elsewhere, it still has the releases, the pull requests, the health addresses and the alerts in Slack. Say what is missing in `missing`, and the portal shows it.
+- It only checks services, tasks and databases on Google Cloud. For a product that runs elsewhere, it still has the releases, the pull requests, the health addresses and the alerts in Slack. Say what is missing in `missing`, and the portal shows it. If Sentry or Datadog already watch it, say so in `watchedElsewhere` instead.
 - It does not know if a health address checks its database. It only says whether it answers.
 - It only reads repositories on GitHub. With a GitHub App, all of them have to be in one organization.
 

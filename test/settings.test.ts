@@ -121,6 +121,15 @@ test('a merge queue with nothing written has the defaults of the action', () => 
   assert.equal(parseSettings(app, 'example').products[0]?.mergeQueue?.repairs?.account, 'acme-repairs')
 })
 
+test('what watches a product elsewhere is optional, and has to say something', () => {
+  assert.deepEqual(
+    parseSettings(example, 'example').products.map(({ watchedElsewhere }) => watchedElsewhere !== null),
+    [false, false, true],
+  )
+  const empty = changed((copy) => void Object.assign(copy.products[0] as object, { watchedElsewhere: '' }))
+  assert.match(refused(empty), /products\.0\.watchedElsewhere/)
+})
+
 test('Sentry and Datadog are off by default, and each product says what is its own', () => {
   const settings = parseSettings(example, 'example')
   assert.deepEqual(settings.sentry, { organization: 'acme', environment: 'production', url: 'https://sentry.io' })
