@@ -408,6 +408,7 @@ export async function portalData(state: OnCallState, questions: string[], alertI
         nextRelease: told(stage, stageOf),
         releases: told(releases, releasesOf),
         health: {
+          watchedElsewhere: product.watchedElsewhere,
           addresses: told(health.endpoints, (data) =>
             data.map(({ name, url, up, status, ms, note }) => ({ name, url, up, status, ms, note })),
           ),

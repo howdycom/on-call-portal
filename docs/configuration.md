@@ -37,7 +37,8 @@ Each one of `products` has:
 | `mergeQueue` | Only if [howdycom/merge-queue](https://github.com/howdycom/merge-queue) merges its pull requests. See below |
 | `sentryProjects` | The short names of its projects in [Sentry](#sentry-and-datadog). A project can only be in one product |
 | `datadogMonitors` | A search of [Datadog](#sentry-and-datadog) that finds its production monitors, such as `team:shop env:production` |
-| `missing` | What the portal cannot check about this product, in one sentence. It is shown wherever that would be |
+| `missing` | What the portal cannot check about this product, in one sentence. It is shown wherever that would be, and the product says “Partly checked” |
+| `watchedElsewhere` | What watches the services and tasks that the portal does not read, in one sentence, such as Datadog with its monitors in `datadogMonitors`. Only Health says it, and the product does not say “Partly checked” |
 | `windows` | When a release opens, as `opensUtcHour` and `weekdays` (0 is Sunday). They only say what is next: the schedule is the one of your workflows, so change both together |
 | `skipDays` | Days without releases, as `month-day` |
 

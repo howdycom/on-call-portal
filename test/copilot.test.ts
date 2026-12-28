@@ -453,6 +453,8 @@ test('what could not be read says so, and an old copy says from when it is', asy
   const fresh = JSON.parse((await portalData(state, [])).now)
   assert.equal(fresh.products[0].health.services, 'Not checked by the portal')
   assert.equal(fresh.products[0].health.tasks, 'Not checked by the portal')
+  assert.equal(fresh.products[0].health.watchedElsewhere, null)
+  assert.match(fresh.products[2].health.watchedElsewhere, /Datadog watches them/)
   // The same as in the page: what each repaired one needs, and what became of the others.
   const [shop, studio] = fresh.products
   assert.equal(studio.repairedPullRequests, 'No bot repairs its pull requests')

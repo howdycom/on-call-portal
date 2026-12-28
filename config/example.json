@@ -71,6 +71,7 @@
       "databases": { "project": "acme-finder", "instances": ["finder-postgres-production"] },
       "sentryProjects": ["finder"],
       "datadogMonitors": "team:finder env:production",
+      "watchedElsewhere": "Finder also has workers outside Google Cloud, and Datadog watches them. What fails there is in On call.",
       "endpoints": [
         { "name": "Search page", "url": "https://finder.example.com/" },
         { "name": "Search API", "url": "https://finder-api.example.com/health" }

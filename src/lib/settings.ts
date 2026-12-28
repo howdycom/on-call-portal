@@ -118,6 +118,8 @@ const product = z.strictObject({
   datadogMonitors: text.nullable().default(null),
   /** What the portal cannot read about this product, said wherever it would be shown. */
   missing: text.nullable().default(null),
+  /** What watches its services and tasks when the portal does not read them. Only Health says it, because it leaves nothing unchecked. */
+  watchedElsewhere: text.nullable().default(null),
   /** When a release opens. They follow the schedules of the release workflows, so change both together. */
   windows: z
     .array(z.strictObject({ opensUtcHour: z.int().min(0).max(23), weekdays: z.array(z.int().min(0).max(6)).min(1) }))
