@@ -161,45 +161,62 @@ const found = (nodes: object[], endCursor: string | null = null) => ({
   data: { search: { pageInfo: { hasNextPage: endCursor !== null, endCursor }, nodes } },
 })
 
-test('merged pull requests are read day by day, and a day that ended is read only once', async () => {
+const approval = (hours: number, type: string | null = 'User') => ({
+  createdAt: ago(hours),
+  author: type ? { __typename: type } : null,
+})
+
+test('merged pull requests are read by weeks, and a day that ended is read only once', async () => {
   const asked: string[] = []
-  await writeDisk('merged-studio-2026-12-15', { at: NOW, data: [{ number: 1, mergedAt: ago(160) }] })
-  answerRoutes({
-    graphql: (_url: URL, { variables }: { variables: { q: string; after: string | null } }) => {
-      const day = variables.q.match(/merged:(\S+?)T/)?.[1] ?? ''
-      asked.push(day)
-      if (day !== '2026-12-22') return found(day === '2026-12-21' ? [node(4, { mergedAt: null })] : [])
+  await writeDisk('merged-approvals-studio-2026-12-15', { at: NOW, data: [{ number: 1, mergedAt: ago(160) }] })
+  connect(NOW, (_address: string, init?: RequestInit) => {
+    const { variables } = JSON.parse(String(init?.body)) as { variables: { q: string; after: string | null } }
+    const answer = () => {
+      const [, from, to] = variables.q.match(/merged:(\S+)\.\.(\S+)/) as unknown as [string, string, string]
+      asked.push(`${from}..${to}`)
+      if (Date.parse(to) < NOW) return found([])
       if (!variables.after) {
-        const review = (hours: number, type: string | null) => ({
-          createdAt: ago(hours),
-          author: type ? { __typename: type } : null,
-        })
-        const reviews = { nodes: [review(5, 'User'), review(3, 'User'), review(1, 'Bot'), review(1, null)] }
-        return found([node(2, { reviews, timelineItems: { nodes: [{ createdAt: ago(20) }] } })], 'next')
+        const reviews = { nodes: [approval(5), approval(3), approval(1, 'Bot'), approval(1, null)] }
+        return found(
+          [node(4, { mergedAt: ago(30) }), node(2, { reviews, timelineItems: { nodes: [{ createdAt: ago(20) }] } })],
+          'next',
+        )
       }
       return found([
         node(3, { author: null }),
         node(5, { author: { login: 'dependabot', __typename: 'User' } }),
         node(6, { author: { login: 'app', __typename: 'Bot' } }),
       ])
-    },
+    }
+    return Response.json(answer())
   })
   const pulls = await loadMergedPulls('studio')
   assert.deepEqual(
-    pulls.map(({ number, bot, readyAt, approvedAt, mergedAt }) => [number, bot, readyAt, approvedAt, mergedAt]),
+    pulls.map(({ number, bot, readyAt, firstApprovedAt, approvedAt, mergedAt }) => [
+      number,
+      bot,
+      readyAt,
+      firstApprovedAt,
+      approvedAt,
+      mergedAt,
+    ]),
     [
-      [1, undefined, undefined, undefined, ago(160)],
-      [4, false, ago(30), null, ago(30)],
-      [2, false, ago(20), ago(3), ago(1)],
-      [3, true, ago(30), null, ago(1)],
-      [5, true, ago(30), null, ago(1)],
-      [6, true, ago(30), null, ago(1)],
+      [1, undefined, undefined, undefined, undefined, ago(160)],
+      [4, false, ago(30), null, null, ago(30)],
+      [2, false, ago(20), ago(5), ago(3), ago(1)],
+      [3, true, ago(30), null, null, ago(1)],
+      [5, true, ago(30), null, null, ago(1)],
+      [6, true, ago(30), null, null, ago(1)],
     ],
   )
-  assert.deepEqual([asked.length, asked.includes('2026-12-15')], [28, false])
+  // Eight weeks in Buenos Aires, cut where the day that was known is.
+  assert.equal(asked[0], '2026-10-28T03:00:00Z..2026-11-04T02:59:59Z')
+  assert.ok(asked.includes('2026-12-09T03:00:00Z..2026-12-15T02:59:59Z'))
+  assert.deepEqual(asked.slice(-2), Array(2).fill('2026-12-16T03:00:00Z..2026-12-23T02:59:59Z'))
+  assert.equal(asked.length, 9)
   asked.length = 0
   await loadMergedPulls('studio')
-  assert.deepEqual(asked, ['2026-12-21', '2026-12-22', '2026-12-22'])
+  assert.deepEqual(asked, Array(2).fill('2026-12-21T03:00:00Z..2026-12-23T02:59:59Z'))
 })
 
 test('open pull requests say what they wait for', async () => {
@@ -223,6 +240,21 @@ test('open pull requests say what they wait for', async () => {
       [8, null, 'review', 'Needs review'],
       [9, 'beto', 'merge', 'Approved'],
     ],
+  )
+})
+
+test('only what people approved and goes to the branch of the product can be merged', async () => {
+  const reviews = { nodes: [approval(9), approval(4), approval(2, 'Bot')] }
+  const nodes = [
+    { reviewDecision: 'APPROVED', baseRefName: 'main', labels: { nodes: [{ name: 'bug' }] } },
+    { reviewDecision: 'APPROVED', baseRefName: 'another-change' },
+    { reviewDecision: 'REVIEW_REQUIRED', baseRefName: 'main' },
+    { reviewDecision: 'APPROVED', baseRefName: 'main', reviews: { nodes: [approval(2, 'Bot')] } },
+  ].map((over, index) => node(10 + index, { reviews, ...over }))
+  connect(NOW, (_address: string, init?: RequestInit) => Response.json(found(String(init?.body).includes(':>=') ? nodes : [])))
+  assert.deepEqual(
+    (await loadOpenPulls('studio')).map(({ approved }) => approved),
+    [{ at: ago(4), why: 'Can be merged' }, null, null, null],
   )
 })
 

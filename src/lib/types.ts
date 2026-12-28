@@ -143,6 +143,8 @@ export interface OpenPull {
   readyAt: string
   waiting: Waiting
   reason: string
+  /** Since when a person has approved it, and why it is not merged yet. Null when it is not approved, or when it goes to another branch. */
+  approved: { at: string; why: string } | null
 }
 
 /** A pull request in a merge queue, with why it has that place or why it cannot go in. */
@@ -202,6 +204,8 @@ export interface MergedPull {
   number: number
   bot: boolean
   readyAt: string
+  firstApprovedAt: string | null
+  /** The last approval. It is another one when somebody approved it again after more changes. */
   approvedAt: string | null
   mergedAt: string
 }

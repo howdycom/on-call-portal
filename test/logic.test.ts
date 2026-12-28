@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict'
 import { deflateRawSync } from 'node:zlib'
 import { test } from 'vitest'
-import { describeChange, describeSchedule, formatAgo, formatDuration, formatPercent } from '../src/lib/format.ts'
+import example from '../config/example.json' with { type: 'json' }
+import { describeSchedule, formatAgo, formatDuration, formatPercent } from '../src/lib/format.ts'
 import {
   ageBuckets,
   approvalToMerge,
   classifyWaiting,
   clusterReleases,
   distribution,
-  mergeToProduction,
-  readyToMerge,
+  productionTimes,
+  whyNotMerged,
 } from '../src/lib/pull-math.ts'
 import { failingStreak } from '../src/lib/sources/gcp.ts'
 import { firstZipFile } from '../src/lib/sources/github-client.ts'
-import { activeLock, lockEnd, openRanges, recentDays } from '../src/lib/sources/github.ts'
+import { activeLock, daysTogether, lockEnd, openRanges, recentDays } from '../src/lib/sources/github.ts'
 import {
   databaseFindings,
   endpointFindings,
@@ -28,6 +29,7 @@ import {
 } from '../src/lib/status.ts'
 import { describeFailure } from '../src/lib/http.ts'
 import { freshness } from '../src/lib/scope.ts'
+import { parseSettings, type QueueSettings } from '../src/lib/settings.ts'
 import type { EndpointCheck, MergedPull, OpenPull, Release, ServiceHealth, TaskHealth } from '../src/lib/types.ts'
 
 const NOW = Date.parse('2026-12-22T12:00:00Z')
@@ -38,6 +40,7 @@ const pull = (over: Partial<MergedPull> = {}): MergedPull => ({
   number: 1,
   bot: false,
   readyAt: at(10),
+  firstApprovedAt: at(6),
   approvedAt: at(6),
   mergedAt: at(4),
   ...over,
@@ -105,19 +108,20 @@ test('distribution handles empty, odd and even samples', () => {
   assert.equal(distribution(Array.from({ length: 10 }, (_, i) => i + 1))?.p90, 9)
 })
 
-test('pull request times are measured from ready, from approval and to release', () => {
-  assert.equal(readyToMerge([pull()])?.median, 6)
-  assert.equal(approvalToMerge([pull(), pull({ approvedAt: null })])?.count, 1)
+test('the wait to merge counts from the approval, and a change is in production with the next release', () => {
+  assert.deepEqual(approvalToMerge([pull(), pull({ approvedAt: null })]), { median: 2, p90: 2, count: 1 })
   const older = release({ id: 'older', codeCutAt: at(50), finishedAt: at(49) })
-  assert.equal(mergeToProduction([pull()], [older, release()])?.median, 2)
-  assert.equal(mergeToProduction([pull()], [release()]), null)
+  assert.equal(productionTimes([older, release()])(pull()), at(2))
+  // It was merged before the first release on record, so the one that took it out is not known.
+  assert.equal(productionTimes([release()])(pull()), null)
+  assert.equal(productionTimes([])(pull()), null)
 })
 
 test('a release whose code was cut before the merge does not ship it', () => {
   const early = release({ id: 'early', codeCutAt: at(5), finishedAt: at(3.5) })
-  assert.equal(mergeToProduction([pull()], [early]), null)
-  assert.equal(mergeToProduction([pull()], [early, release()])?.median, 2)
-  assert.equal(mergeToProduction([pull()], [release({ result: 'failure' })]), null)
+  assert.equal(productionTimes([early])(pull()), null)
+  assert.equal(productionTimes([early, release()])(pull()), at(2))
+  assert.equal(productionTimes([early, release({ result: 'failure' })])(pull()), null)
 })
 
 test('releases that overlap on the timeline share one mark, failures keep their own', () => {
@@ -143,6 +147,28 @@ test('an open pull request waits on exactly one side', () => {
   assert.equal(classifyWaiting({ ...base, reviewDecision: 'CHANGES_REQUESTED' }).waiting, 'author')
 })
 
+test('what is approved and still open says why, with the rules of the merge queue of its product', () => {
+  const rules = parseSettings(example, 'example').products[0]?.mergeQueue as QueueSettings
+  const ready = { reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', checks: 'SUCCESS' }
+  assert.equal(whyNotMerged({ ...ready, checks: 'FAILURE' }, ['ready to merge'], rules), 'Checks failing')
+  assert.equal(whyNotMerged(ready, ['ready to merge', 'Do not merge'], rules), 'Held by the label Do not merge')
+  assert.equal(whyNotMerged(ready, ['bug'], rules), 'Needs the label ready to merge')
+  assert.equal(whyNotMerged({ ...ready, checks: 'PENDING' }, ['Ready to merge'], rules), 'Checks running or held')
+  assert.equal(whyNotMerged(ready, ['ready to merge'], rules), 'In the merge queue')
+  assert.equal(whyNotMerged({ ...ready, checks: 'EXPECTED' }, [], null), 'Checks running or held')
+  assert.equal(whyNotMerged(ready, [], null), 'Can be merged')
+})
+
+test('days are asked for together, up to a week and only when they follow each other', () => {
+  const days = recentDays(10, NOW)
+  assert.deepEqual(daysTogether(days), [days.slice(0, 7), days.slice(7)])
+  assert.deepEqual(daysTogether(['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-05']), [
+    ['2026-11-29', '2026-11-30', '2026-12-01'],
+    ['2026-12-05'],
+  ])
+  assert.deepEqual(daysTogether([]), [])
+})
+
 test('age buckets count every open pull request once', () => {
   const open = [0.1, 2, 5, 10, 90].map(
     (days): OpenPull => ({
@@ -155,6 +181,7 @@ test('age buckets count every open pull request once', () => {
       readyAt: at(days * 24),
       waiting: 'review',
       reason: '',
+      approved: null,
     }),
   )
   assert.deepEqual(
@@ -353,10 +380,6 @@ test('formats durations, ages, shares and schedules in plain words', () => {
   assert.equal(formatAgo(at(72), NOW), '3 days ago')
   assert.equal(formatPercent(0.0152), '1.5%')
   assert.equal(formatPercent(0.0004), 'under 0.1%')
-  assert.equal(describeChange(26, 14), 'Slower than before (14 h)')
-  assert.equal(describeChange(2, 10), 'Faster than before (10 h)')
-  assert.equal(describeChange(10, 10.5), 'About the same as before (11 h)')
-  assert.equal(describeChange(10, null), 'No earlier data')
 })
 
 test('schedules read as plain words in the portal time zone', () => {

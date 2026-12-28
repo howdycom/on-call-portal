@@ -464,6 +464,18 @@ test('what could not be read says so, and an old copy says from when it is', asy
     'Failed: End-to-end tests',
     'Needs to be read. Still running: End-to-end tests',
   ])
+  const { readyToProduction, approvedToMerged } = shop.howLongChangesTake
+  assert.deepEqual(readyToProduction.whereTheTimeGoes.map(({ step }: { step: string }) => step), [
+    'Until approved',
+    'Until approved again',
+    'Until merged',
+    'Until in production',
+  ])
+  assert.equal(approvedToMerged.comparedWithBefore, 'slower')
+  assert.match(approvedToMerged.medianByWeek[0].median, /h|min/)
+  const { total, approvedOverADayAgo, oldestApproval } = shop.approvedAndStillOpen
+  assert.ok(total >= approvedOverADayAgo && approvedOverADayAgo > 0)
+  assert.ok(oldestApproval[0].why && oldestApproval[0].approvedSince)
   assert.deepEqual([inTheLastDays.days, inTheLastDays.couldNotRepair, inTheLastDays.repaired - inTheLastDays.merged], [14, 3, 3])
   assert.ok(latestMerged.length > 0 && latestMerged.length <= 8)
   assert.match(latestMerged[0].mergedAt, /^\w{3} \d+ Dec, /)
@@ -492,7 +504,7 @@ test('a source that never answered has no data, which is not the same as no prob
   assert.match(otherAlertsInSlack.noData, /Slack/)
   assert.match(products[0].releases.noData, /GitHub/)
   assert.ok(products[0].howLongChangesTake.merged > 0)
-  assert.equal(products[0].howLongChangesTake.mergedToProduction, null)
+  assert.equal(products[0].howLongChangesTake.readyToProduction, null)
 })
 
 test('what has no measure or no schedule says so, and errors that stopped are not a problem of now', async () => {

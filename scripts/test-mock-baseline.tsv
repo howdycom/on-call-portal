@@ -81,7 +81,6 @@ test/github-client.test.ts	spyOn console.'warn'	00b272994cf1c182311b
 test/github.test.ts	mock '../src/lib/tokens.ts'	4b6e2e98ca9ac5601efa
 test/github.test.ts	mock helper answerRoutes	252fdc35f459df88a66a
 test/github.test.ts	mock helper answerRoutes	75b44635c31330ca533e
-test/github.test.ts	mock helper answerRoutes	9b2c5616cc2756ac50c7
 test/github.test.ts	mock helper answerRoutes	adccff1ee831906784e8
 test/github.test.ts	mock helper answerRoutes	d9cfa3a12281de86f50e
 test/github.test.ts	mockReturnValue vi . spyOn ( Date , 'now' )	2e6e0631b6d8b197f9be
@@ -201,8 +200,6 @@ test/page-on-call.test.tsx	spyOn productOf ( 'shop' ).'missing'	c67e3c0510e8075b
 test/page-pulls.test.tsx	mock '../src/lib/data.ts'	f7f8c06d7f88de72a593
 test/page-pulls.test.tsx	mock '../src/lib/on-call/session.ts'	d7f54da783e89d1f870d
 test/page-pulls.test.tsx	mock '../src/lib/on-call/store.ts'	a7791c572721428d328f
-test/page-pulls.test.tsx	mock helper portalKnows	10ed984233fbac2159d5
-test/page-pulls.test.tsx	mock helper portalKnows	1742d4a859702317c3e5
 test/page-pulls.test.tsx	mock helper portalKnows	4793b86cfee8190ee183
 test/page-pulls.test.tsx	mock helper portalKnows	98a2df7becf9c1204240
 test/page-releases.test.tsx	mock '../src/lib/data.ts'	f7f8c06d7f88de72a593

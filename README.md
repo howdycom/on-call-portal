@@ -32,7 +32,7 @@ npm run build
 npm start
 ```
 
-The first start reads four weeks of pull requests, which takes about a minute. After that it is quick, because closed days are kept in `.cache`. The schedule is kept in `data/on-call.json`.
+The first start reads eight weeks of pull requests, which takes about a minute. After that it is quick, because closed days are kept in `.cache`. The schedule is kept in `data/on-call.json`.
 
 When it looks right, [put it on Google Cloud](docs/deploy.md) with Terraform, behind the Google sign-in.
 
@@ -44,7 +44,7 @@ When it looks right, [put it on Google Cloud](docs/deploy.md) with Terraform, be
 | On call | What is failing now, who leads it and what to do. Also the guide for each case, and the schedule | The schedule, the guide of your configuration, the reactions in Slack, and Sentry and Datadog if they are connected |
 | Releases | What is live, what goes out next, what stops it, and in which release a pull request went out | GitHub Actions, pull requests and releases |
 | Health | Services, scheduled tasks, health checks and databases | Cloud Run, Cloud Scheduler, Cloud SQL, Cloud Monitoring, and your health addresses |
-| Pull requests | Which pull request has the turn in the merge queue, what goes in next and why. Also what a bot repaired for the queue and what still waits for a person, what each open one waits for, and how long changes take to reach production | GitHub, and [howdycom/merge-queue](https://github.com/howdycom/merge-queue) for the queue. Bots are left out of the times |
+| Pull requests | Which pull request has the turn in the merge queue, what goes in next and why. Also what a bot repaired for the queue and what still waits for a person, what each open one waits for, how long changes take to reach production and where that time goes, whether merging gets slower or faster week by week, and what was approved and is still open | GitHub, and [howdycom/merge-queue](https://github.com/howdycom/merge-queue) for the queue. Bots are left out of the times |
 
 A product does not have to use all of it. What the portal cannot check, it says.
 
