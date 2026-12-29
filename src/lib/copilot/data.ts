@@ -9,7 +9,7 @@ import { readThread } from '../on-call/thread.ts'
 import type { OnCallState, Slot } from '../on-call/types.ts'
 import { loadOverview } from '../overview.ts'
 import { partOf } from '../parts.ts'
-import { approvedOf, journeyOf, recentOnes, STEP_LABEL, trendOf } from '../pull-times.ts'
+import { approvedOf, groupsOf, recentOnes, timesOf, WHAT_TO_DO } from '../pull-times.ts'
 import { DAYS_OF_EVENTS, loadMonitorChanges } from '../sources/datadog.ts'
 import { getMergeQueue } from '../sources/merge-queue.ts'
 import { getRepairs } from '../sources/repairs.ts'
@@ -271,45 +271,44 @@ const repairsOf = ({ waiting, repaired, failed, merged, closed }: Repairs) => ({
   })),
 })
 
+const TOO_FEW = 'Too few to tell'
+
 const duration = (value: Distribution | null) =>
   value && { median: formatDuration(value.median), slowestTenth: formatDuration(value.p90), pullRequests: value.count }
 
-/** The same numbers as in the page: the last days, without bots, and never for one person. */
-function timesOf(merged: MergedPull[], releases: Snapshot<ReleaseInfo>, now: number) {
-  const pulls = recentOnes(merged, now)
-  const journey = releases.state === 'ok' ? journeyOf(pulls, releases.data.releases) : null
-  const trend = trendOf(merged, now)
+/** The same numbers as in the page: without bots, and never for one person. */
+function howLongOf(merged: MergedPull[], releases: Snapshot<ReleaseInfo>, now: number) {
+  const times = releases.state === 'ok' ? timesOf(merged, releases.data.releases, now) : null
   return {
     days: PULL_WINDOW_DAYS,
-    merged: pulls.length,
-    readyToProduction: journey && {
-      ...duration(journey.total),
-      whereTheTimeGoes: journey.steps.map(({ id, share, median }) => ({
-        step: STEP_LABEL[id],
-        shareOfTheTime: formatPercent(share),
+    merged: recentOnes(merged, now).length,
+    readyToProduction: times && {
+      whatCounts: 'Approved changes, in the days when they reached production',
+      inTheLastDays: duration(times.total),
+      inTheWeeksBefore: duration(times.before),
+      comparedWithBefore: times.change ?? TOO_FEW,
+      steps: times.steps.map(({ name, median, before, longestIn }) => ({
+        waitingFor: name,
         median: formatDuration(median),
+        medianInTheWeeksBefore: before === null ? TOO_FEW : formatDuration(before),
+        changesWhereItIsTheLongest: longestIn,
       })),
-    },
-    approvedToMerged: {
-      inTheLastDays: duration(trend.now),
-      inTheWeeksBefore: duration(trend.before),
-      comparedWithBefore: trend.change ?? 'Too few to tell',
-      medianByWeek: trend.weeks.map(({ from, to, merged: count, median }) => ({
+      byWeek: times.weeks.map(({ from, to, changes, median }) => ({
         from,
         to,
-        merged: count,
-        median: median === null ? 'Too few to tell' : formatDuration(median),
+        changes,
+        median: median === null ? TOO_FEW : formatDuration(median),
       })),
     },
   }
 }
 
 function approvedAndOpenOf(pulls: OpenPull[], now: number) {
-  const { total, stuck, reasons } = approvedOf(pulls, now)
+  const { total, stuck } = approvedOf(pulls, now)
   return {
     total,
     approvedOverADayAgo: stuck.length,
-    whyTheyAreStillOpen: reasons,
+    whatToDo: groupsOf(stuck).map((group) => ({ action: WHAT_TO_DO[group.todo], count: group.pulls.length })),
     oldestApproval: stuck.slice(0, LISTED_PULLS).map(({ number, title, author, approved, url }) => ({
       number,
       title,
@@ -486,7 +485,7 @@ export async function portalData(state: OnCallState, questions: string[], alertI
         repairedPullRequests: repairs ? told(repairs, repairsOf) : 'No bot repairs its pull requests',
         openPullRequests: told(openPulls, openOf),
         approvedAndStillOpen: told(openPulls, (data) => approvedAndOpenOf(data, now)),
-        howLongChangesTake: told(merged, (data) => timesOf(data, releases, now)),
+        howLongChangesTake: told(merged, (data) => howLongOf(data, releases, now)),
       }
     }),
   }

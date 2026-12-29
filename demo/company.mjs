@@ -52,7 +52,7 @@ const REPAIRED = 'queue repaired'
 const HOLD = 'do not merge'
 const TRIED = 'I changed nothing. This was the only automatic attempt for this pull request.'
 const able = { reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', checks: 'SUCCESS' }
-/** The open pull requests that are in a merge queue, or that a bot repaired for it, by their place in the list of open ones. */
+/** The open pull requests that are in a merge queue, that a bot repaired for it, or that are stuck, by their place in the list of open ones. */
 const QUEUED = {
   'acme/shop': {
     0: { ...able, queued: true },
@@ -67,6 +67,12 @@ const QUEUED = {
     9: { ...able, repairedAt: 52, title: '[SHOP-409] Pay with two cards', labels: [HOLD] },
     10: { ...able, repairedAt: 27, title: '[SHOP-415] Show the stock of each size', labels: [HOLD], checks: 'FAILURE' },
     11: { ...able, repairedAt: 1, title: 'Say when a coupon ends', labels: [HOLD], checks: 'PENDING' },
+    12: { ...able, readyFor: 90 },
+    13: { ...able, readyFor: 130, mergeable: 'CONFLICTING' },
+  },
+  'acme/studio': {
+    0: { ...able, readyFor: 75 },
+    1: { ...able, readyFor: 110, mergeable: 'CONFLICTING' },
   },
   'acme/finder': {
     0: { ...able, queued: true, turnAt: 14, title: '[FND-97] Rank new products higher' },
@@ -97,7 +103,7 @@ export function zipOf(name, text) {
 const NEWEST = { 'acme/shop': 1481, 'acme/studio': 1385, 'acme/finder': 1300 }
 
 /** How much longer than before an approved change waits to be merged in the last two weeks. */
-const LATELY = { 'acme/shop': 2.6, 'acme/studio': 0.4, 'acme/finder': 1 }
+const LATELY = { 'acme/shop': 5, 'acme/studio': 0.4, 'acme/finder': 1 }
 
 /** Every change of a product in the last weeks, with the newest first. Fewer are merged at the weekend. */
 function changesOf(repo, now, perDay) {
@@ -249,7 +255,7 @@ export function company(now) {
     Object.keys(changes).map((repo) => [
       repo,
       Array.from({ length: { 'acme/shop': 14, 'acme/studio': 9, 'acme/finder': 5 }[repo] }, (_, index) => {
-        const readyAt = now - (2 + chance(repo, index, 'age') ** 3 * 400) * HOUR
+        const readyAt = now - (QUEUED[repo]?.[index]?.readyFor ?? 2 + chance(repo, index, 'age') ** 3 * 400) * HOUR
         const change = {
           number: 1700 + index * 3,
           title: TITLES[repo][(index * 3 + 1) % TITLES[repo].length],

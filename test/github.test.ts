@@ -254,7 +254,7 @@ test('only what people approved and goes to the branch of the product can be mer
   connect(NOW, (_address: string, init?: RequestInit) => Response.json(found(String(init?.body).includes(':>=') ? nodes : [])))
   assert.deepEqual(
     (await loadOpenPulls('studio')).map(({ approved }) => approved),
-    [{ at: ago(4), why: 'Can be merged' }, null, null, null],
+    [{ at: ago(4), todo: 'merge', why: 'Can be merged' }, null, null, null],
   )
 })
 

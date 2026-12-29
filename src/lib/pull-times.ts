@@ -1,17 +1,16 @@
 import { PULL_WINDOW_DAYS, TREND_WEEKS } from './config.ts'
-import { approvalToMerge, distribution, productionTimes } from './pull-math.ts'
+import { distribution, productionTimes } from './pull-math.ts'
 import { dayKey, recentDays } from './sources/github.ts'
-import type { Distribution, MergedPull, OpenPull, Release } from './types.ts'
+import type { Distribution, MergedPull, OpenPull, Release, Todo } from './types.ts'
 
 const HOUR = 3_600_000
 const WEEK_DAYS = 7
 const STUCK_MS = 24 * HOUR
-const WINDOW_WEEKS = PULL_WINDOW_DAYS / WEEK_DAYS
 
 /** With fewer in a week, one slow change moves its median too much to show it. */
 const ENOUGH_IN_A_WEEK = 5
-/** With fewer on either side, nothing is said about whether it is slower or faster. */
-const ENOUGH_TO_COMPARE = 20
+/** With fewer, nothing is said about what they wait for, or about whether they are slower or faster. */
+export const ENOUGH = 20
 /** The median goes up and down from one week to another, so only a change this big counts, and never one of some minutes. */
 const CLEAR_CHANGE = 1.5
 const CLEAR_HOURS = 0.25
@@ -24,118 +23,117 @@ export function recentOnes(merged: MergedPull[], now: number): MergedPull[] {
   return byPeople(merged).filter((pull) => dayKey(pull.mergedAt) >= firstDay)
 }
 
-export interface Step {
-  id: 'approved' | 'approvedAgain' | 'merged' | 'production'
-  /** How much of all the hours it takes, from 0 to 1. */
-  share: number
-  median: number
-  /** How many of the changes spend more than a minute in it, from 0 to 1. */
-  often: number
-}
+/** What a change waits for on its way to production, in order. */
+export const STEPS = ['First approval', 'Another approval', 'Merge', 'Release'] as const
 
-export interface Journey {
-  /** From ready for review to production. */
-  total: Distribution
-  steps: Step[]
-}
-
-const STEPS = ['approved', 'approvedAgain', 'merged', 'production'] as const
-
-export const STEP_LABEL: Record<Step['id'], string> = {
-  approved: 'Until approved',
-  approvedAgain: 'Until approved again',
-  merged: 'Until merged',
-  production: 'Until in production',
+/** The way of a change from ready for review to production. */
+interface Trip {
+  /** The day when it reached production. */
+  day: string
+  /** The hours in each step. */
+  hours: number[]
+  total: number
 }
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 
-/** The hours that a change spent in each step, or null when somebody did not approve it or it is not known to be in production. */
-function hoursInSteps(pull: MergedPull, productionAt: string | null): number[] | null {
-  if (!pull.firstApprovedAt || !pull.approvedAt || !productionAt) return null
-  const merged = Date.parse(pull.mergedAt)
-  const moments = [pull.readyAt, pull.firstApprovedAt, pull.approvedAt].map((moment) => Math.min(Date.parse(moment), merged))
-  // Some are approved as a draft. No step ends before it starts.
-  let last = moments[0] as number
-  return [...moments.slice(1), merged, Date.parse(productionAt)].map((moment) => {
-    const hours = Math.max(0, moment - last) / HOUR
-    last = Math.max(last, moment)
-    return hours
-  })
-}
-
-/** Where the time of the changes goes, from ready for review to production. */
-export function journeyOf(pulls: MergedPull[], releases: Release[]): Journey | null {
+/** The way of each change that a person approved and that is known to be in production. */
+function tripsOf(merged: MergedPull[], releases: Release[]): Trip[] {
   const productionAt = productionTimes(releases)
-  const trips = pulls.flatMap((pull) => {
-    const hours = hoursInSteps(pull, productionAt(pull))
-    return hours ? [hours] : []
+  return byPeople(merged).flatMap((pull) => {
+    const end = productionAt(pull)
+    if (!pull.firstApprovedAt || !pull.approvedAt || !end) return []
+    const mergedAt = Date.parse(pull.mergedAt)
+    // Some are approved as a draft, or after the merge. No step ends before it starts.
+    let last = Math.min(Date.parse(pull.readyAt), mergedAt)
+    const ends = [pull.firstApprovedAt, pull.approvedAt].map((moment) => Math.min(Date.parse(moment), mergedAt))
+    const hours = [...ends, mergedAt, Date.parse(end)].map((moment) => {
+      const waited = Math.max(0, moment - last) / HOUR
+      last = Math.max(last, moment)
+      return waited
+    })
+    return [{ day: dayKey(end), hours, total: sum(hours) }]
   })
-  const total = distribution(trips.map(sum))
-  if (!total) return null
-  const all = sum(trips.map(sum)) || 1
-  return {
-    total,
-    steps: STEPS.map((id, index) => {
-      const hours = trips.map((trip) => trip[index] as number)
-      return {
-        id,
-        share: sum(hours) / all,
-        median: (distribution(hours) as Distribution).median,
-        often: hours.filter((value) => value > 1 / 60).length / hours.length,
-      }
-    }),
-  }
 }
 
-export interface TrendWeek {
+export interface Step {
+  name: (typeof STEPS)[number]
+  median: number
+  /** The median of the weeks before. Null when there are too few to compare. */
+  before: number | null
+  /** In how many of the changes no other step was longer. */
+  longestIn: number
+}
+
+export interface Week {
   from: string
   to: string
-  merged: number
-  /** Null when too few were merged to tell. */
+  changes: number
+  /** Null when there are too few to tell. */
   median: number | null
 }
 
-export interface Trend {
-  weeks: TrendWeek[]
-  /** The last two weeks, and all the ones before them. */
-  now: Distribution | null
+export interface Times {
+  /** From ready for review to production, for what reached it in the last two weeks. */
+  total: Distribution
+  /** The same for the weeks before. */
   before: Distribution | null
   /** Null when there are too few to tell. */
   change: 'slower' | 'faster' | 'same' | null
+  steps: Step[]
+  weeks: Week[]
 }
 
-function changeBetween(now: Distribution | null, before: Distribution | null): Trend['change'] {
-  if (!now || !before || Math.min(now.count, before.count) < ENOUGH_TO_COMPARE) return null
+function changeBetween(now: Distribution, before: Distribution | null): Times['change'] {
+  if (!before || Math.min(now.count, before.count) < ENOUGH) return null
   const [low, high] = [now.median, before.median].sort((a, b) => a - b) as [number, number]
   if (high - low < CLEAR_HOURS || high < low * CLEAR_CHANGE) return 'same'
   return now.median > before.median ? 'slower' : 'faster'
 }
 
-/** How long approved changes took to be merged, week by week. A week is seven days, and the last one ends today. */
-export function trendOf(merged: MergedPull[], now: number): Trend {
-  const pulls = byPeople(merged)
+const medianOf = (values: number[]) => (distribution(values) as Distribution).median
+
+/**
+ * How long changes take to reach production. Each one counts in the week when it got there, because the ones that are still
+ * waiting for a release have no time yet, and leaving them out would make the last days look fast.
+ * A week is seven days, and the last one ends today. Null when nothing got there in the last two.
+ */
+export function timesOf(merged: MergedPull[], releases: Release[], now: number): Times | null {
+  const trips = tripsOf(merged, releases)
   const days = recentDays(TREND_WEEKS * WEEK_DAYS, now)
-  const weeks = Array.from({ length: TREND_WEEKS }, (_, index) => {
-    const from = days[index * WEEK_DAYS] as string
-    const to = days[(index + 1) * WEEK_DAYS - 1] as string
-    const own = pulls.filter(({ mergedAt }) => dayKey(mergedAt) >= from && dayKey(mergedAt) <= to)
-    return { from, to, pulls: own, took: approvalToMerge(own) }
-  })
-  const tookIn = (some: typeof weeks) => approvalToMerge(some.flatMap((week) => week.pulls))
-  const latest = tookIn(weeks.slice(-WINDOW_WEEKS))
-  const before = tookIn(weeks.slice(0, -WINDOW_WEEKS))
+  const start = days.at(-PULL_WINDOW_DAYS) as string
+  const latest = trips.filter(({ day }) => day >= start)
+  const earlier = trips.filter(({ day }) => day < start)
+  const total = distribution(latest.map((trip) => trip.total))
+  if (!total) return null
+  const before = distribution(earlier.map((trip) => trip.total))
+  const change = changeBetween(total, before)
   return {
-    weeks: weeks.map(({ from, to, pulls: own, took }) => ({
-      from,
-      to,
-      merged: own.length,
-      median: took && took.count >= ENOUGH_IN_A_WEEK ? took.median : null,
-    })),
-    now: latest,
+    total,
     before,
-    change: changeBetween(latest, before),
+    change,
+    steps: STEPS.map((name, index) => {
+      const took = (some: Trip[]) => medianOf(some.map(({ hours }) => hours[index] as number))
+      return {
+        name,
+        median: took(latest),
+        before: change ? took(earlier) : null,
+        longestIn: latest.filter(({ hours }) => hours.indexOf(Math.max(...hours)) === index).length,
+      }
+    }),
+    weeks: Array.from({ length: TREND_WEEKS }, (_, index) => {
+      const from = days[index * WEEK_DAYS] as string
+      const to = days[(index + 1) * WEEK_DAYS - 1] as string
+      const own = trips.filter(({ day }) => day >= from && day <= to).map((trip) => trip.total)
+      return { from, to, changes: own.length, median: own.length < ENOUGH_IN_A_WEEK ? null : medianOf(own) }
+    }),
   }
+}
+
+/** The step that is the longest one in most changes. Another one goes with it when it is close. */
+export function longestOf(steps: Step[]): Step[] {
+  const [first, second] = [...steps].sort((a, b) => b.longestIn - a.longestIn) as [Step, Step]
+  return second.longestIn * 2 >= first.longestIn ? [first, second] : [first]
 }
 
 export type ApprovedPull = OpenPull & { approved: NonNullable<OpenPull['approved']> }
@@ -145,16 +143,37 @@ export interface Approved {
   total: number
   /** The ones that were approved over a day ago, with the oldest first. */
   stuck: ApprovedPull[]
-  /** How many are stuck for each reason, with the most common first. */
-  reasons: { why: string; count: number }[]
 }
+
+const since = (pull: ApprovedPull) => Date.parse(pull.approved.at)
 
 export function approvedOf(open: OpenPull[], now: number): Approved {
   const approved = byPeople(open).filter((pull): pull is ApprovedPull => pull.approved !== null)
-  const since = (pull: ApprovedPull) => Date.parse(pull.approved.at)
-  const stuck = approved.filter((pull) => now - since(pull) >= STUCK_MS).sort((a, b) => since(a) - since(b))
-  const reasons = [...new Set(stuck.map((pull) => pull.approved.why))]
-    .map((why) => ({ why, count: stuck.filter((pull) => pull.approved.why === why).length }))
-    .sort((a, b) => b.count - a.count)
-  return { total: approved.length, stuck, reasons }
+  return {
+    total: approved.length,
+    stuck: approved.filter((pull) => now - since(pull) >= STUCK_MS).sort((a, b) => since(a) - since(b)),
+  }
+}
+
+export const WHAT_TO_DO: Record<Todo, string> = {
+  checks: 'Fix the checks',
+  conflict: 'Resolve the conflict',
+  label: 'Add the label to merge',
+  held: 'See what holds it',
+  merge: 'Merge it',
+  queued: 'Nothing, the merge queue has it',
+}
+
+export interface TodoGroup {
+  todo: Todo
+  pulls: ApprovedPull[]
+}
+
+/** The stuck ones by what to do with them. The biggest group goes first, and the one without anything to do goes last. */
+export function groupsOf(stuck: ApprovedPull[]): TodoGroup[] {
+  const last = ({ todo }: TodoGroup) => Number(todo === 'queued')
+  return (Object.keys(WHAT_TO_DO) as Todo[])
+    .map((todo) => ({ todo, pulls: stuck.filter((pull) => pull.approved.todo === todo).sort((a, b) => since(a) - since(b)) }))
+    .filter(({ pulls }) => pulls.length > 0)
+    .sort((a, b) => last(a) - last(b) || b.pulls.length - a.pulls.length)
 }

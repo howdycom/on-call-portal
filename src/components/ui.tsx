@@ -156,7 +156,7 @@ export function Panel({
   group,
   children,
 }: {
-  title: string
+  title: ReactNode
   hint: ReactNode
   aside?: ReactNode
   group?: string
@@ -167,7 +167,7 @@ export function Panel({
       <summary>
         <span className="panel-title">{title}</span>
         {aside}
-        <span className="panel-hint">{hint}</span>
+        {hint ? <span className="panel-hint">{hint}</span> : null}
       </summary>
       <div className="panel-body">{children}</div>
     </details>

@@ -26,7 +26,7 @@ export const getStage = (id: ProductId, options?: Options) => cached(`stage-${id
 export const getMergedPulls = (id: ProductId, options?: Options) =>
   cached(`merged-approvals-${id}`, TTL.pulls, () => loadMergedPulls(id), options)
 export const getOpenPulls = (id: ProductId, options?: Options) =>
-  cached(`open-approvals-${id}`, TTL.pulls, () => loadOpenPulls(id), options)
+  cached(`open-todo-${id}`, TTL.pulls, () => loadOpenPulls(id), options)
 
 export const getAlerts = (options?: Options) => cached('slack-alerts', TTL.health, () => loadAlerts(), options)
 
