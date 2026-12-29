@@ -76,25 +76,42 @@ export const runToRelease = (run: WorkflowRun, label: string): Release => {
 const newestFirst = (a: WorkflowRun, b: WorkflowRun) => Date.parse(b.created_at) - Date.parse(a.created_at)
 
 /** GitHub sometimes answers with a list from days ago. A run that was already seen is never lost or taken back to an older state. */
-export function withKnownRuns(known: WorkflowRun[], answer: WorkflowRun[]): WorkflowRun[] {
+export function withKnownRuns(known: WorkflowRun[], answer: WorkflowRun[], limit: number): WorkflowRun[] {
   const runs = new Map(known.map((run) => [run.id, run]))
   for (const run of answer) {
     const before = runs.get(run.id)
     if (!before || Date.parse(run.updated_at) >= Date.parse(before.updated_at)) runs.set(run.id, run)
   }
-  return [...runs.values()].sort(newestFirst).slice(0, Math.max(known.length, answer.length))
+  return [...runs.values()].sort(newestFirst).slice(0, limit)
 }
+
+/** Some of the runs of a workflow. */
+export interface RunList {
+  repo: string
+  file: string
+  limit: number
+  filter?: string
+}
+
+const pathOf = ({ repo, file, limit, filter }: RunList) =>
+  `/repos/${repo}/actions/workflows/${file}/runs?${filter ? `${filter}&` : ''}per_page=${limit}`
 
 const knownRuns = new Map<string, WorkflowRun[]>()
 
-export async function workflowRuns(repo: string, file: string, query: string): Promise<WorkflowRun[]> {
-  const path = `/repos/${repo}/actions/workflows/${file}/runs?${query}`
-  const { workflow_runs: answer } = await get<{ workflow_runs: WorkflowRun[] }>(path)
-  const known = knownRuns.get(path) ?? []
-  const runs = withKnownRuns(known, answer)
-  if (known[0] && !answer.some((run) => run.id === known[0]?.id)) console.warn(`GitHub answered with an old list for ${path}`)
+/** Adds runs to what is known of a list, and gives all of it. */
+export function addRuns(list: RunList, answer: WorkflowRun[]): WorkflowRun[] {
+  const path = pathOf(list)
+  const runs = withKnownRuns(knownRuns.get(path) ?? [], answer, list.limit)
   knownRuns.set(path, runs)
   return runs
+}
+
+export async function workflowRuns(list: RunList): Promise<WorkflowRun[]> {
+  const path = pathOf(list)
+  const { workflow_runs: answer } = await get<{ workflow_runs: WorkflowRun[] }>(path)
+  const newest = knownRuns.get(path)?.[0]
+  if (newest && !answer.some((run) => run.id === newest.id)) console.warn(`GitHub answered with an old list for ${path}`)
+  return addRuns(list, answer)
 }
 
 /** Reads the single small file in an Actions artifact, which GitHub always serves as a zip. */

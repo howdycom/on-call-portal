@@ -360,6 +360,12 @@ export function company(now) {
       return { repository: { issueOrPullRequest: change ? pullNode(repo, change) : null } }
     }
     if (query.includes('pullRequests(states:OPEN')) return { repository: { pullRequests: { nodes: [release] } }, search: { nodes: [] } }
+    if (query.includes('pullRequests(states:MERGED')) {
+      // Each release of Shop is a merge into its main branch, and each merge of Finder is a release.
+      const deploys = variables.name === 'shop' ? shopDeploys : finderDeploys
+      const nodes = deploys.map((run) => ({ mergedAt: run.created_at, mergeCommit: { oid: run.head_sha } }))
+      return { repository: { pullRequests: { nodes } } }
+    }
     if (query.includes('contexts(')) {
       const pull = openChanges[`${variables.owner}/${variables.name}`].find((change) => change.number === variables.number)
       const nodes = Array.from({ length: 24 }, (_, index) => ({

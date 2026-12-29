@@ -81,7 +81,6 @@ test/github-client.test.ts	spyOn console.'warn'	00b272994cf1c182311b
 test/github.test.ts	mock '../src/lib/tokens.ts'	4b6e2e98ca9ac5601efa
 test/github.test.ts	mock helper answerRoutes	252fdc35f459df88a66a
 test/github.test.ts	mock helper answerRoutes	75b44635c31330ca533e
-test/github.test.ts	mock helper answerRoutes	adccff1ee831906784e8
 test/github.test.ts	mock helper answerRoutes	d9cfa3a12281de86f50e
 test/github.test.ts	mockReturnValue vi . spyOn ( Date , 'now' )	2e6e0631b6d8b197f9be
 test/github.test.ts	spyOn Date.'now'	152418bab9c217d19b66
@@ -259,31 +258,10 @@ test/sign-in-keys.test.ts	mockImplementation vi . spyOn ( globalThis , 'fetch' )
 test/sign-in-keys.test.ts	spyOn console.'error'	22e965e5e145b4e04895
 test/sign-in-keys.test.ts	spyOn globalThis.'fetch'	8f22109f4a4d3d70b1ca
 test/stages-source.test.ts	mock '../src/lib/tokens.ts'	4b6e2e98ca9ac5601efa
-test/stages-source.test.ts	mock helper answerRoutes	52dfb356b20407f913b6
-test/stages-source.test.ts	mock helper answerRoutes	6b6fc306142d2c2572a4
 test/stages-source.test.ts	mock helper answerRoutes	c13978f25fc9280bb354
-test/stages-source.test.ts	mock helper finder	17e979046bb857d25d48
-test/stages-source.test.ts	mock helper finder	192239e29c0a1063d6f8
-test/stages-source.test.ts	mock helper finder	192287fcc96f6fe49e6c
-test/stages-source.test.ts	mock helper finder	2fcc270b5c455aa8e27a
-test/stages-source.test.ts	mock helper finder	935a129ceda0555d43a7
-test/stages-source.test.ts	mock helper finder	ac1d5d9423d7235d746d
-test/stages-source.test.ts	mock helper finder	cc7f58d676570463c4ca
 test/stages-source.test.ts	mock helper quiet	113025ef10c85479f607
 test/stages-source.test.ts	mock helper quiet	26f6c3d28a35c944cc39
 test/stages-source.test.ts	mock helper quiet	bb0a4f19ce867ddbd98c
-test/stages-source.test.ts	mock helper shop	140896aae2b2b588a532
-test/stages-source.test.ts	mock helper shop	371d7fe58b0b7fa9abca
-test/stages-source.test.ts	mock helper shop	69e386eff42bc36530d2
-test/stages-source.test.ts	mock helper shop	7685bde8a197eff6e613
-test/stages-source.test.ts	mock helper shop	7a3bcfca60d63c4ed23e
-test/stages-source.test.ts	mock helper shop	8b36e7d815fccfea8594
-test/stages-source.test.ts	mock helper shop	aa25279e49e1819c8a49
-test/stages-source.test.ts	mock helper shop	b10aaa8a28e937062ab7
-test/stages-source.test.ts	mock helper shop	c0abaf575d0772329aa7
-test/stages-source.test.ts	mock helper shop	cb2b0ad546966ed7c9ed
-test/stages-source.test.ts	mock helper shop	de63342bd8eb502495ec
-test/stages-source.test.ts	mock helper shop	ec50027b52e47f0b231d
 test/stages-source.test.ts	mock helper studio	56b7e9ca8b11d0e99f55
 test/stages-source.test.ts	mock helper studio	64d6312c820f7172784f
 test/stages-source.test.ts	mock helper studio	83a9d3c5615964e74b61

@@ -47,7 +47,7 @@ test('a list of runs from days ago does not take the portal back, and it is note
   const newer = run({ created_at: ago(1) })
   let answer = [newer, older]
   answerRoutes({ 'deploy.yml': () => ({ workflow_runs: answer }) })
-  const read = async () => (await workflowRuns('org/repo', 'deploy.yml', 'per_page=2')).map(({ id }) => id)
+  const read = async () => (await workflowRuns({ repo: 'org/repo', file: 'deploy.yml', limit: 2 })).map(({ id }) => id)
   assert.deepEqual(await read(), [newer.id, older.id])
   assert.equal(warn.mock.calls.length, 0)
   answer = [older]

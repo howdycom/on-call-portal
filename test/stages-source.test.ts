@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test, vi } from 'vitest'
+import { connect } from '../demo/network.mjs'
 import { productOf } from '../src/lib/config.ts'
 import type { ReleaseSettings } from '../src/lib/settings.ts'
 import { quietReason, summarizeChecks } from '../src/lib/sources/stages.ts'
 import type { ProductId } from '../src/lib/types.ts'
-import { ago, NOW, run } from './support/fixtures.ts'
+import { ago, mergesInto, NOW, run } from './support/fixtures.ts'
 import { answerRoutes, zipAnswer } from './support/web.ts'
 
 vi.mock('../src/lib/tokens.ts', () => ({ githubToken: async () => 'token' }))
@@ -56,22 +57,30 @@ test('only the newest attempt of each check counts, whatever kind of check it is
 
 type Shop = { pull?: object; backport?: object; deploys?: object[]; openings?: object[]; checks?: object[] }
 
+/** GitHub, for the addresses that a test cares about. */
+const github = (answers: Record<string, (query: string) => unknown>) =>
+  connect(NOW, (address: string, init?: RequestInit) => {
+    const found = Object.entries(answers).find(([part]) => address.includes(part))
+    return found ? Response.json(found[1](String(init?.body))) : null
+  })
+
 function shop({ pull, backport, deploys = [], openings = [], checks = [null as never] }: Shop) {
   const pages = [...checks]
-  answerRoutes({
-    graphql: (_url: URL, { query }: { query: string }) => {
+  github({
+    graphql: (query) => {
       if (query.includes('backports')) {
         const nodes = pull ? [pull] : []
         return { data: { repository: { pullRequests: { nodes } }, search: { nodes: backport ? [backport] : [] } } }
       }
+      if (query.includes('states:MERGED')) return mergesInto()
       const statusCheckRollup = pages.shift() ?? null
       return { data: { repository: { pullRequest: { commits: { nodes: [{ commit: { statusCheckRollup } }] } } } } }
     },
-    'open-release.yml': { workflow_runs: openings },
-    'deploy.yml': { workflow_runs: deploys },
-    'annotations': [{ annotation_level: 'failure', message: 'A test broke' }],
-    'runs/700/jobs': { jobs: [] },
-    '/jobs': { jobs: [{ id: 5, name: 'Build', conclusion: 'failure' }] },
+    'open-release.yml': () => ({ workflow_runs: openings }),
+    'deploy.yml': () => ({ workflow_runs: deploys }),
+    annotations: () => [{ annotation_level: 'failure', message: 'A test broke' }],
+    'runs/700/jobs': () => ({ jobs: [] }),
+    '/jobs': () => ({ jobs: [{ id: 5, name: 'Build', conclusion: 'failure' }] }),
   })
   return readStage('shop')
 }
@@ -243,11 +252,12 @@ test('Studio: a window that announced nothing says the reason', async () => {
 })
 
 function finder(runs: object[], jobs: object[] = [], lock?: object) {
-  answerRoutes({
-    'deploy-on-merge.yml': { workflow_runs: runs },
-    '/status': { statuses: lock ? [{ context: 'deploy-lock', state: 'pending', target_url: null, ...lock }] : [] },
-    '/jobs': { jobs },
-    annotations: [],
+  github({
+    graphql: () => mergesInto(),
+    'deploy-on-merge.yml': () => ({ workflow_runs: runs }),
+    '/status': () => ({ statuses: lock ? [{ context: 'deploy-lock', state: 'pending', target_url: null, ...lock }] : [] }),
+    '/jobs': () => ({ jobs }),
+    annotations: () => [],
   })
   return readStage('finder')
 }

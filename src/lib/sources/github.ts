@@ -7,6 +7,7 @@ import { classifyWaiting, whyNotMerged } from '../pull-math.ts'
 import type { ReleaseSettings } from '../settings.ts'
 import type { MergedPull, OpenPull, ProductId, Release, ReleaseInfo, WaitingChange } from '../types.ts'
 import { dayIn, momentOf } from '../zone.ts'
+import { deployRuns } from './deploy-runs.ts'
 import { artifactJson, get, inSeconds, resultOf, runToRelease, searchPulls, workflowRuns } from './github-client.ts'
 
 const RELEASE_HISTORY = 100
@@ -61,7 +62,7 @@ async function pullRequestReleases(product: ProductConfig, style: ReleaseSetting
   const { repo, mergeBranch, productionBranch } = product
   const head = `${repo.split('/')[0]}:${mergeBranch}`
   const [runs, deployPulls] = await Promise.all([
-    workflowRuns(repo, style.deployWorkflow, `branch=${productionBranch}&per_page=${RELEASE_HISTORY}`),
+    deployRuns(repo, style.deployWorkflow, productionBranch),
     get<ReleasePull[]>(`/repos/${repo}/pulls?state=all&base=${productionBranch}&head=${head}&per_page=${RELEASE_PULLS_READ}`),
   ])
   const releases = runs.map((run) => runToRelease(run, run.head_sha.slice(0, 7)))
@@ -131,8 +132,8 @@ const DEPLOY_MATCH_MS = 15 * 60_000
 async function announcedReleases(product: ProductConfig, style: ReleaseSettings<'announced'>): Promise<ReleaseInfo> {
   const [published, deploys, gates, lock] = await Promise.all([
     get<GithubRelease[]>(`/repos/${product.repo}/releases?per_page=${RELEASE_HISTORY}`),
-    workflowRuns(product.repo, style.deployWorkflow, 'event=workflow_dispatch&per_page=100'),
-    workflowRuns(product.repo, style.gateWorkflow, 'per_page=50'),
+    workflowRuns({ repo: product.repo, file: style.deployWorkflow, limit: RELEASE_HISTORY, filter: 'event=workflow_dispatch' }),
+    workflowRuns({ repo: product.repo, file: style.gateWorkflow, limit: 50 }),
     announcedLock(product),
   ])
   const releases = published
@@ -181,7 +182,7 @@ interface LockStatus {
  */
 async function directReleases(product: ProductConfig, style: ReleaseSettings<'direct'>): Promise<ReleaseInfo> {
   const [runs, status] = await Promise.all([
-    workflowRuns(product.repo, style.deployWorkflow, `branch=${product.mergeBranch}&per_page=${RELEASE_HISTORY}`),
+    deployRuns(product.repo, style.deployWorkflow, product.mergeBranch),
     get<{ statuses: LockStatus[] }>(
       `/repos/${product.repo}/commits/${product.mergeBranch}/status`,
     ),
