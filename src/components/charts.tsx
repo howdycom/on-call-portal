@@ -9,7 +9,7 @@ import {
   plural,
 } from '../lib/format.ts'
 import { clusterReleases } from '../lib/pull-math.ts'
-import type { Week } from '../lib/pull-times.ts'
+import { weeksOf, type Moment, type Part, type Week } from '../lib/pull-times.ts'
 import { momentOf } from '../lib/zone.ts'
 import type { HourBucket, OpenPull, ProductId, Release, Waiting } from '../lib/types.ts'
 
@@ -231,35 +231,83 @@ export function Meter({ value, warnAt, label }: { value: number | null; warnAt: 
 }
 
 const middayOf = (day: string) => `${day}T12:00:00Z`
+const daysOf = ({ from, to }: Week) => `${formatDay(middayOf(from))} to ${formatDay(middayOf(to))}`
+const saidOf = ({ median }: Week) => (median === null ? 'Too few to tell' : formatDuration(median))
 
-/** One point a week, with today at the end. Where a week has no point, the line stops and goes on after it. */
-export function WeekLine({ name, weeks }: { name: string; weeks: Week[] }) {
-  const peak = Math.max(1 / 60, ...weeks.map((week) => week.median ?? 0))
-  const spots = weeks.map(({ from, to, changes, median }, index) => ({
-    from,
-    label: `${formatDay(middayOf(from))} to ${formatDay(middayOf(to))}`,
-    changes: plural(changes, 'change'),
-    said: median === null ? 'Too few to tell' : formatDuration(median),
-    left: ((index + 0.5) / weeks.length) * 100,
+/** One point a day, with today at the end. Where a day has no point, the line stops and goes on after it. */
+export function TrendLine({ name, trend }: { name: string; trend: Week[] }) {
+  const peak = Math.max(1 / 60, ...trend.map(({ median }) => median ?? 0))
+  const spots = trend.map(({ median }, index) => ({
+    left: ((index + 0.5) / trend.length) * 100,
     top: median === null ? null : 100 - (median / peak) * 100,
   }))
   const line = spots
-    .flatMap(({ left, top }, index) => (top === null ? [] : [`${(spots[index - 1]?.top ?? null) === null ? 'M' : 'L'}${left} ${top}`]))
+    // The line of no length makes a dot of a point without another one next to it.
+    .flatMap(({ left, top }, index) => (top === null ? [] : [(spots[index - 1]?.top ?? null) === null ? `M${left} ${top}h0` : `L${left} ${top}`]))
     .join('')
+  const last = spots.at(-1)?.top ?? null
   return (
     <div
-      className="week-line"
+      className="trend-line"
       role="img"
-      aria-label={`${name}, typical change by week: ${spots.map(({ label, said }) => `${label}, ${said.toLowerCase()}`).join('; ')}`}
+      aria-label={`${name}, typical change by week: ${weeksOf(trend).map((week) => `${daysOf(week)}, ${saidOf(week).toLowerCase()}`).join('; ')}`}
     >
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <path d={line} vectorEffect="non-scaling-stroke" />
       </svg>
-      {spots.map(({ from, label, changes, said, top }) => (
-        <span key={from} data-tip={said} data-tip-label={`${label}, ${changes}`}>
-          {top === null ? null : <i style={{ top: `${top}%` }} />}
-        </span>
+      {trend.map((week) => (
+        <span key={week.to} data-tip={saidOf(week)} data-tip-label={`${daysOf(week)}, ${plural(week.changes, 'change')}`} />
       ))}
+      {last === null ? null : <i style={{ top: `${last}%` }} />}
     </div>
+  )
+}
+
+/** The way of a typical change, as long as its time next to the one of the slowest product. */
+export function RouteBar({ route, longest }: { route: Part[]; longest: number }) {
+  const total = route.reduce((hours, part) => hours + part.hours, 0)
+  return (
+    <div className="route">
+      <div className="route-bar" style={{ width: `${(total / Math.max(1 / 60, longest)) * 100}%` }} aria-hidden="true">
+        {route.map(({ name, hours }) => (
+          <span
+            key={name}
+            className={`route-${name.toLowerCase()}`}
+            style={{ flexGrow: hours }}
+            data-tip={formatDuration(hours)}
+            data-tip-label={name}
+          />
+        ))}
+      </div>
+      <div className="legend">
+        {route.map(({ name, hours }) => (
+          <span key={name}>
+            <i className={`swatch route-${name.toLowerCase()}`} />
+            {name} {formatDuration(hours)}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** The rest of the height is for the number over the bar. */
+const TALLEST_BAR = 80
+
+/** One bar for each day or part of the day, with the slow ones in color. */
+export function MomentBars({ moments, labelOf = (name) => name }: { moments: Moment[]; labelOf?: (name: string) => string }) {
+  const peak = Math.max(1 / 60, ...moments.map(({ median }) => median ?? 0))
+  return (
+    <ul className="moment-bars">
+      {moments.map(({ name, changes, median, slow }) => (
+        <li key={name} className={slow ? 'moment-slow' : undefined} data-tip={plural(changes, 'change')} data-tip-label={name}>
+          <span className="moment-plot">
+            <span className="moment-value">{median === null ? 'Too few' : formatDuration(median)}</span>
+            {median === null ? null : <i style={{ height: `${(median / peak) * TALLEST_BAR}%` }} />}
+          </span>
+          <span className="moment-name">{labelOf(name)}</span>
+        </li>
+      ))}
+    </ul>
   )
 }

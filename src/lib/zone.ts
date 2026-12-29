@@ -31,13 +31,15 @@ export function momentOf(day: string, hour: number, zone: string): number {
   return clock - offsetAt(near, zone) * MINUTE
 }
 
+/** What the clocks of a zone show at a moment. It is read with the UTC methods of the date. */
+export const clockIn = (time: number, zone: string): Date => new Date(time + offsetAt(time, zone) * MINUTE)
+
 /** The day that it is in a zone at a moment, such as 2026-12-28. */
-export const dayIn = (time: number, zone: string): string =>
-  new Date(time + offsetAt(time, zone) * MINUTE).toISOString().slice(0, 10)
+export const dayIn = (time: number, zone: string): string => clockIn(time, zone).toISOString().slice(0, 10)
 
 /** Whether the clocks of a zone are out of working hours, which is also the whole weekend. */
 export function isAfterHours(time: number, zone: string, { from, to }: { from: number; to: number }): boolean {
-  const clock = new Date(time + offsetAt(time, zone) * MINUTE)
+  const clock = clockIn(time, zone)
   const weekend = [0, 6].includes(clock.getUTCDay())
   return weekend || clock.getUTCHours() >= from || clock.getUTCHours() < to
 }

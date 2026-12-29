@@ -1,20 +1,19 @@
 import type { Metadata } from 'next'
-import { WeekLine } from '../../../components/charts.tsx'
+import { MomentBars, RouteBar, TrendLine } from '../../../components/charts.tsx'
 import { Pull, PullsHead } from '../../../components/pulls.tsx'
 import { Ago, Badge, Panel, Section, StaleNotice, Unavailable, Updated } from '../../../components/ui.tsx'
-import { productOf, PULL_WINDOW_DAYS, TREND_WEEKS, type ProductConfig } from '../../../lib/config.ts'
+import { productOf, PULL_WINDOW_DAYS, TIME_ZONE_LABEL, TREND_WEEKS, type ProductConfig } from '../../../lib/config.ts'
 import { getMergedPulls, getOpenPulls, getReleases } from '../../../lib/data.ts'
 import { formatDuration, formatNumber, list, plural } from '../../../lib/format.ts'
 import {
   approvedOf,
   ENOUGH,
   groupsOf,
-  longestOf,
-  STEPS,
   timesOf,
   WHAT_TO_DO,
   type ApprovedPull,
-  type Step,
+  type Moment,
+  type Moments,
   type Times,
   type TodoGroup,
   type Week,
@@ -71,9 +70,7 @@ const CHANGE = {
   same: null,
 }
 
-const inChanges = ({ name, longestIn }: Step) => `${name.toLowerCase()}, in ${formatNumber(longestIn)}`
-
-function ProductRow({ name, error, times }: { name: string; error: string | null; times: Times | null }) {
+function ProductRow({ name, error, times, longest }: { name: string; error: string | null; times: Times | null; longest: number }) {
   if (!times) {
     return (
       <tr>
@@ -86,9 +83,8 @@ function ProductRow({ name, error, times }: { name: string; error: string | null
       </tr>
     )
   }
-  const { total, change, steps, weeks } = times
-  const [longest, close] = longestOf(steps) as [Step, Step?]
-  const { median: latest } = weeks.at(-1) as Week
+  const { total, change, route, trend } = times
+  const { median: latest } = trend.at(-1) as Week
   return (
     <tr>
       <td>
@@ -103,16 +99,12 @@ function ProductRow({ name, error, times }: { name: string; error: string | null
         </td>
       ) : (
         <>
-          <td data-label="Waits the most for">
-            <span>{longest.name}</span>
-            <div className="sub">
-              In {formatNumber(longest.longestIn)} of {plural(total.count, 'change')}
-              {close ? `; ${inChanges(close)}` : ''}
-            </div>
+          <td data-label="Where it goes">
+            <RouteBar route={route} longest={longest} />
           </td>
           <td data-label={`Last ${TREND_WEEKS} weeks`}>
-            <div className="week-trend">
-              <WeekLine name={name} weeks={weeks} />
+            <div className="trend">
+              <TrendLine name={name} trend={trend} />
               {latest === null ? null : (
                 <div className="nowrap">
                   {formatDuration(latest)}
@@ -128,40 +120,45 @@ function ProductRow({ name, error, times }: { name: string; error: string | null
   )
 }
 
-/** What most changes skip has no time worth telling. */
-const typicalOf = ({ name, median }: Step) => (name === 'Another approval' && median < 1 / 60 ? 'Most skip it' : formatDuration(median))
+const slowOnes = (moments: Moment[]) => moments.filter(({ slow }) => slow).map(({ name }) => name)
 
-const StepsTable = ({ rows }: { rows: { id: string; name: string; steps: Step[] }[] }) => (
-  <details className="fold">
-    <summary>See each step</summary>
-    <p className="sub">The typical wait in each one. They do not add up to the typical change.</p>
-    <div className="bed bed-table">
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Product</th>
-            {STEPS.map((step) => (
-              <th key={step}>{step}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(({ id, name, steps }) => (
-            <tr key={id}>
-              <td>
-                <strong>{name}</strong>
-              </td>
-              {steps.map((step) => (
-                <td key={step.name} data-label={step.name}>
-                  {typicalOf(step)}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+/** When only one is good and the slow ones are many, it is shorter to name the good one. */
+function onlyGoodOne(moments: Moment[]): string | null {
+  const good = moments.filter(({ median, slow }) => median !== null && !slow)
+  return good.length === 1 && slowOnes(moments).length > 1 ? (good[0] as Moment).name : null
+}
+
+function slowDays(ready: Moment[]): string {
+  const slow = slowOnes(ready)
+  const best = onlyGoodOne(ready)
+  if (best) return `${best} is the best day. The others take at least twice as long.`
+  if (slow.length === 0) return 'No day makes a clear difference.'
+  return `${list(slow)} ${slow.length === 1 ? 'takes' : 'take'} at least twice as long as the best day.`
+}
+
+function slowHours(merged: Moment[]): string {
+  const slow = slowOnes(merged)
+  if (merged.filter(({ median }) => median !== null).length < 2) return 'Too few changes to compare the hours.'
+  const best = onlyGoodOne(merged)
+  if (best) return `${best} is the best time. The others take at least twice as long.`
+  if (slow.length === 0) return 'No hour makes a clear difference.'
+  return `${list(slow).replaceAll(' After', ' after')}, at least twice as long as the best time.`
+}
+
+const MomentsCard = ({ name, moments: { ready, merged } }: { name: string; moments: Moments }) => (
+  <article className="card moments">
+    <h3>{name}</h3>
+    <div>
+      <h4>From ready to production, by the day when it was ready</h4>
+      <p className="sub">{slowDays(ready)}</p>
+      <MomentBars moments={ready} labelOf={(day) => day.slice(0, 3)} />
     </div>
-  </details>
+    <div>
+      <h4>Wait for a release, by the hour of the merge</h4>
+      <p className="sub">{slowHours(merged)} Monday to Thursday.</p>
+      <MomentBars moments={merged} />
+    </div>
+  </article>
 )
 
 export default async function TimesPage({ searchParams }: { searchParams: SearchParams }) {
@@ -181,7 +178,9 @@ export default async function TimesPage({ searchParams }: { searchParams: Search
     if (releases.state === 'error') return { id, name, error: releases.error, times: null }
     return { id, name, error: null, times: timesOf(merged.data, releases.data.releases, now) }
   })
-  const known = rows.flatMap(({ id, name, times }) => (times && times.total.count >= ENOUGH ? [{ id, name, steps: times.steps }] : []))
+  const longest = Math.max(0, ...rows.flatMap(({ times }) => (times && times.total.count >= ENOUGH ? [times.total.median] : [])))
+  const told = rows.flatMap(({ id, name, times }) => (times?.moments ? [{ id, name, moments: times.moments }] : []))
+  const untold = rows.filter(({ times }) => times && !times.moments).map(({ name }) => name)
 
   return (
     <>
@@ -222,19 +221,27 @@ export default async function TimesPage({ searchParams }: { searchParams: Search
               <tr>
                 <th>Product</th>
                 <th>Typical change</th>
-                <th>Waits the most for</th>
+                <th>Where the time goes</th>
                 <th>Last {TREND_WEEKS} weeks</th>
               </tr>
             </thead>
             <tbody>
               {rows.map(({ id, ...row }) => (
-                <ProductRow key={id} {...row} />
+                <ProductRow key={id} {...row} longest={longest} />
               ))}
             </tbody>
           </table>
         </div>
-        {known.length > 0 ? <StepsTable rows={known} /> : null}
       </Section>
+
+      {told.length > 0 ? (
+        <Section title="When to have it ready" note={`Typical waits of the last ${TREND_WEEKS} weeks. ${TIME_ZONE_LABEL}.`}>
+          {told.map(({ id, ...card }) => (
+            <MomentsCard key={id} {...card} />
+          ))}
+          {untold.length > 0 ? <p className="sub moments-untold">Too few changes to tell for {list(untold)}.</p> : null}
+        </Section>
+      ) : null}
     </>
   )
 }

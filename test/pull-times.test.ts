@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { approvedOf, groupsOf, longestOf, recentOnes, timesOf, type Step } from '../src/lib/pull-times.ts'
+import { approvedOf, groupsOf, recentOnes, timesOf, weeksOf } from '../src/lib/pull-times.ts'
 import type { Todo } from '../src/lib/types.ts'
-import { ago, mergedPull, NOW, openPull, release } from './support/fixtures.ts'
+import { ago, mergedPull, NOW, openPull, release, workWeeks } from './support/fixtures.ts'
 
 const DAY = 24
 /** One release for each day of the last weeks. Its code is cut an hour before it ends. */
@@ -64,15 +64,19 @@ test('a change counts in the week when it reached production, and a week with fe
   // It was merged in the week before the last one, and waited for its release until this one.
   const late = mergedPull({ readyAt: ago(9 * DAY), firstApprovedAt: ago(9 * DAY), approvedAt: ago(9 * DAY), mergedAt: ago(8 * DAY) })
   const only = [release({ codeCutAt: ago(2000), finishedAt: ago(1999) }), release({ codeCutAt: ago(DAY), finishedAt: ago(DAY) })]
-  assert.deepEqual(timesOf([late], only, NOW)?.weeks.map(({ changes }) => changes), [0, 0, 0, 0, 0, 0, 0, 1])
+  assert.deepEqual(weeksOf(timesOf([late], only, NOW)?.trend ?? []).map(({ changes }) => changes), [0, 0, 0, 0, 0, 0, 0, 1])
 
-  const weeks = timesOf([...several(5, 0, 3), ...several(4, 7, 9)], releases, NOW)?.weeks
-  assert.equal(weeks?.length, 8)
-  assert.deepEqual(weeks?.[0], { from: '2026-10-28', to: '2026-11-03', changes: 0, median: null })
-  assert.deepEqual(weeks?.slice(-2), [
+  const { trend = [] } = timesOf([...several(5, 0, 3), ...several(4, 7, 9)], releases, NOW) ?? {}
+  const weeks = weeksOf(trend)
+  assert.equal(weeks.length, 8)
+  assert.deepEqual(weeks[0], { from: '2026-10-28', to: '2026-11-03', changes: 0, median: null })
+  assert.deepEqual(weeks.slice(-2), [
     { from: '2026-12-09', to: '2026-12-15', changes: 4, median: null },
     { from: '2026-12-16', to: '2026-12-22', changes: 5, median: 3 },
   ])
+  // There is one for each day, and the weeks of the days that follow each other share six.
+  assert.equal(trend.length, 50)
+  assert.deepEqual(trend.at(-2), { from: '2026-12-15', to: '2026-12-21', changes: 4, median: null })
 })
 
 test('it is slower or faster only when the change is big and there are enough to tell', () => {
@@ -91,11 +95,65 @@ test('it is slower or faster only when the change is big and there are enough to
   assert.deepEqual(steps?.map(({ median, before }) => [median, before]), [[0, 0], [0, 0], [5, 1], [1, 1]])
 })
 
-test('what most changes wait for goes alone, or with another step that is close', () => {
-  const steps = (...counts: number[]) => counts.map((longestIn, index): Step => ({ name: 'Merge', median: index, before: null, longestIn }))
-  const longest = (...counts: number[]) => longestOf(steps(...counts)).map(({ longestIn }) => longestIn)
-  assert.deepEqual(longest(6, 15, 10, 85), [85])
-  assert.deepEqual(longest(9, 15, 53, 67), [67, 53])
+test('the way of a typical change is the one of the changes that are the closest to it, and adds up to its time', () => {
+  const route = (waits: number[]) => {
+    const times = timesOf(waits.flatMap((hours, index) => several(4, index + 1, hours)), releases, NOW)
+    return [times?.total.median, times?.route.map(({ name, hours }) => `${name} ${hours}`)]
+  }
+  // The slow ones are left out. Of the 8 hours of the others, 7 were until the merge.
+  assert.deepEqual(route([8, 8, 8, 100, 300]), [8, ['Review 0', 'Merge 7', 'Release 1']])
+
+  const reviewed = Array.from({ length: 4 }, (_, number) =>
+    mergedPull({ number, readyAt: ago(20), firstApprovedAt: ago(16), approvedAt: ago(14), mergedAt: ago(9) }),
+  )
+  const one = [release({ codeCutAt: ago(2000), finishedAt: ago(1999) }), release({ codeCutAt: ago(9), finishedAt: ago(8) })]
+  assert.deepEqual(timesOf(reviewed, one, NOW)?.route, [
+    { name: 'Review', hours: 6 },
+    { name: 'Merge', hours: 5 },
+    { name: 'Release', hours: 1 },
+  ])
+  // Ready, approved, merged and released at the same moment.
+  const atOnce = mergedPull({ readyAt: ago(9), firstApprovedAt: ago(9), approvedAt: ago(9), mergedAt: ago(9) })
+  const now = [release({ codeCutAt: ago(2000), finishedAt: ago(1999) }), release({ codeCutAt: ago(9), finishedAt: ago(9) })]
+  assert.deepEqual(timesOf([atOnce], now, NOW)?.route.map(({ hours }) => hours), [0, 0, 0])
+})
+
+/** What the day and the hour change, with the releases of some days of each week. */
+function momentsOf(weeks: number, releaseDays: number, keep: (change: { mergedAt: string }) => boolean = () => true) {
+  const { changes, released } = workWeeks(weeks, releaseDays)
+  const pulls = changes
+    .filter(keep)
+    .map((change, number) => mergedPull({ number, ...change, firstApprovedAt: change.readyAt, approvedAt: change.readyAt }))
+  const known = [ago(2000), ...released].map((time) => release({ codeCutAt: time, finishedAt: time }))
+  return timesOf(pulls, known, NOW)?.moments
+}
+
+test('the days and the hours after which a change waits much longer are slow', () => {
+  const { ready, merged } = momentsOf(6, 3) ?? {}
+  assert.deepEqual(ready, [
+    { name: 'Monday', changes: 24, median: 7.5, slow: false },
+    { name: 'Tuesday', changes: 24, median: 7.5, slow: false },
+    { name: 'Wednesday', changes: 24, median: 7.5, slow: false },
+    // Nothing goes out until Monday at noon.
+    { name: 'Thursday', changes: 24, median: 101, slow: true },
+    { name: 'Friday', changes: 24, median: 77, slow: true },
+  ])
+  // Four days, because the ones of Friday wait for the weekend at any hour.
+  assert.deepEqual(merged, [
+    { name: 'Before 9:00', changes: 24, median: 4, slow: false },
+    { name: '9:00 to 13:00', changes: 24, median: 3, slow: false },
+    { name: '13:00 to 17:00', changes: 24, median: 3, slow: false },
+    { name: 'After 17:00', changes: 24, median: 54, slow: true },
+  ])
+})
+
+test('nothing is said about the days with changes of few weeks, and an hour with few changes has no median', () => {
+  assert.equal(momentsOf(4, 3), null)
+  assert.notEqual(momentsOf(5, 3), null)
+  // Without the ones of 8:00 in the morning, which is 11:00 in UTC.
+  const merged = momentsOf(7, 3, ({ mergedAt }) => !mergedAt.includes('T11:'))?.merged
+  assert.deepEqual(merged?.map(({ changes, median }) => [changes, median]), [[0, null], [28, 3], [28, 3], [28, 54]])
+  assert.deepEqual(merged?.map(({ slow }) => slow), [false, false, false, true])
 })
 
 test('what was approved over a day ago goes by what to do, with the biggest group first and the merge queue last', () => {

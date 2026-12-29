@@ -108,11 +108,14 @@ const LATELY = { 'acme/shop': 5, 'acme/studio': 0.4, 'acme/finder': 1 }
 /** Every change of a product in the last weeks, with the newest first. Fewer are merged at the weekend. */
 function changesOf(repo, now, perDay) {
   const changes = []
+  const midnight = Math.floor(now / DAY) * DAY
   for (let day = 0; day < HISTORY_DAYS; day++) {
     const weekend = [0, 6].includes(new Date(now - day * DAY).getUTCDay())
     const count = Math.round(perDay * (weekend ? 0.2 : 0.7 + chance(repo, day, 'count') * 0.6))
     for (let index = 0; index < count; index++) {
-      const mergedAt = now - day * DAY - (0.3 + index + chance(repo, day, index, 'merged') * 0.6) * (10 / Math.max(count, 1)) * HOUR
+      const turn = (0.3 + index + chance(repo, day, index, 'merged') * 0.6) / count
+      // The last ones came in the hours before now, so that there is always something new. The others, from 8:00 to 20:00 in Buenos Aires.
+      const mergedAt = day < 2 ? now - day * DAY - turn * 10 * HOUR : midnight - day * DAY + (11 + turn * 12) * HOUR
       const wait = (0.5 + chance(repo, day, index, 'wait') ** 3 * 24) * HOUR * (day < 14 ? LATELY[repo] : 1)
       const again = chance(repo, day, index, 'again') < 0.35 ? chance(repo, day, index, 'more') * 12 * HOUR : 0
       const review = (0.2 + chance(repo, day, index, 'review') ** 3 * 16) * HOUR

@@ -16,6 +16,9 @@ import type {
   TaskHealth,
   TrackedError,
 } from '../../src/lib/types.ts'
+import { TIME_ZONE } from '../../src/lib/config.ts'
+import { addDays } from '../../src/lib/on-call/schedule.ts'
+import { momentOf } from '../../src/lib/zone.ts'
 
 /** A Tuesday at 11:00 in Buenos Aires. */
 export const NOW = Date.parse('2026-12-22T14:00:00Z')
@@ -303,4 +306,22 @@ export function suitesOf(query: string, runs: WorkflowRun[], file: string, branc
   })
   const nodesOf = (sha: string) => runs.filter(({ head_sha }) => head_sha === sha).map(suite)
   return { data: { repository: Object.fromEntries(asked.map(([key, sha]) => [key, { checkSuites: { nodes: nodesOf(sha) } }])) } }
+}
+
+/** An hour of a day, as the clocks of the portal show it. The days are counted from Monday, 14 December 2026. */
+const clock = (day: number, hour: number) =>
+  new Date(momentOf(addDays('2026-12-14', day), hour, TIME_ZONE)).toISOString()
+
+/**
+ * Four changes for each day of work of some weeks, all ready at 7:00, and merged at 8:00, 9:00, 14:00 and 18:00. The releases
+ * go out at 12:00 and at 17:00 on the first days of each week.
+ */
+export function workWeeks(weeks: number, releaseDays: number) {
+  const days = (count: number) =>
+    Array.from({ length: weeks }, (_, week) => Array.from({ length: count }, (__, day) => day - week * 7)).flat()
+  return {
+    changes: days(5).flatMap((day) => [8, 9, 14, 18].map((hour) => ({ readyAt: clock(day, 7), mergedAt: clock(day, hour) }))),
+    // The last changes go out on the Monday after them.
+    released: [clock(7, 12), ...days(releaseDays).flatMap((day) => [clock(day, 17), clock(day, 12)])],
+  }
 }
