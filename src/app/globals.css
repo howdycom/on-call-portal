@@ -25,6 +25,10 @@
   --series-1: #3b6ea8;
   --series-2: #b9771a;
   --series-3: #6a4aa0;
+  /* The steps of one way, in order. */
+  --step-1: #7ba3d3;
+  --step-2: #3b6ea8;
+  --step-3: #1d3a5f;
   --serif: ui-serif, 'New York', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
   --mono: ui-monospace, 'SF Mono', Menlo, monospace;
   --header-h: 60px;
@@ -1028,22 +1032,22 @@ h3 {
   white-space: nowrap;
 }
 
-.week-trend {
+.trend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
 }
 
-.week-line {
+.trend-line {
   display: flex;
   position: relative;
   flex: none;
-  width: 150px;
-  height: 32px;
+  width: 170px;
+  height: 36px;
 }
 
-.week-line svg {
+.trend-line svg {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1051,30 +1055,159 @@ h3 {
   overflow: visible;
 }
 
-.week-line path {
+.trend-line path {
   fill: none;
   stroke: var(--series-1);
+  stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 2;
 }
 
-.week-line span {
+.trend-line span {
   position: relative;
   flex: 1;
 }
 
-.week-line span:hover {
-  background: rgb(0 0 0 / 5%);
+.trend-line span:hover {
+  background: rgb(0 0 0 / 12%);
 }
 
-.week-line i {
+.trend-line i {
   position: absolute;
-  left: 50%;
-  width: 6px;
-  height: 6px;
+  left: 99%;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--series-1);
+  box-shadow: 0 0 0 2px var(--surface);
+  pointer-events: none;
   transform: translate(-50%, -50%);
+}
+
+.route {
+  min-width: 230px;
+}
+
+.route-bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+}
+
+.route-bar span {
+  flex-basis: 0;
+  min-width: 3px;
+}
+
+.route-bar span:first-child {
+  border-radius: 3px 0 0 3px;
+}
+
+.route-bar span:last-child {
+  border-radius: 0 3px 3px 0;
+}
+
+.route-bar span:hover {
+  filter: brightness(0.86);
+}
+
+.route-review {
+  background: var(--step-1);
+}
+
+.route-merge {
+  background: var(--step-2);
+}
+
+.route-release {
+  background: var(--step-3);
+}
+
+.route .legend {
+  gap: 2px 14px;
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.moments {
+  display: grid;
+  grid-template-columns: 5fr 4fr;
+  gap: 14px 40px;
+}
+
+.moments + .moments {
+  margin-top: 12px;
+}
+
+.moments h3 {
+  grid-column: 1 / -1;
+}
+
+.moments > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.moments-untold {
+  margin-top: 10px;
+}
+
+/* At the bottom, so that two charts next to each other have the same base line. */
+.moment-bars {
+  display: flex;
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+.moment-bars li {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  text-align: center;
+}
+
+.moment-plot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 120px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.moment-plot i {
+  flex: none;
+  width: 24px;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  background: #c3c2bf;
+}
+
+.moment-slow i {
+  background: var(--series-1);
+}
+
+.moment-value {
+  flex: none;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.moment-slow .moment-value {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.moment-name {
+  margin-top: 6px;
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .ages {
@@ -2788,8 +2921,17 @@ h3 {
     margin: 0 6px 0 2px;
   }
 
-  .week-line {
+  .trend-line {
     width: 104px;
+  }
+
+  .route {
+    min-width: 0;
+  }
+
+  .moments {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
   }
 
   .panel summary {

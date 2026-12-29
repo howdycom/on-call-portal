@@ -9,7 +9,7 @@ import { readThread } from '../on-call/thread.ts'
 import type { OnCallState, Slot } from '../on-call/types.ts'
 import { loadOverview } from '../overview.ts'
 import { partOf } from '../parts.ts'
-import { approvedOf, groupsOf, recentOnes, timesOf, WHAT_TO_DO } from '../pull-times.ts'
+import { approvedOf, groupsOf, recentOnes, timesOf, weeksOf, WHAT_TO_DO, type Moment } from '../pull-times.ts'
 import { DAYS_OF_EVENTS, loadMonitorChanges } from '../sources/datadog.ts'
 import { getMergeQueue } from '../sources/merge-queue.ts'
 import { getRepairs } from '../sources/repairs.ts'
@@ -276,6 +276,14 @@ const TOO_FEW = 'Too few to tell'
 const duration = (value: Distribution | null) =>
   value && { median: formatDuration(value.median), slowestTenth: formatDuration(value.p90), pullRequests: value.count }
 
+const waitsOf = (moments: Moment[] | undefined) =>
+  moments?.map(({ name, changes, median, slow }) => ({
+    when: name,
+    changes,
+    median: median === null ? TOO_FEW : formatDuration(median),
+    atLeastTwiceTheShortest: slow,
+  })) ?? TOO_FEW
+
 /** The same numbers as in the page: without bots, and never for one person. */
 function howLongOf(merged: MergedPull[], releases: Snapshot<ReleaseInfo>, now: number) {
   const times = releases.state === 'ok' ? timesOf(merged, releases.data.releases, now) : null
@@ -287,18 +295,21 @@ function howLongOf(merged: MergedPull[], releases: Snapshot<ReleaseInfo>, now: n
       inTheLastDays: duration(times.total),
       inTheWeeksBefore: duration(times.before),
       comparedWithBefore: times.change ?? TOO_FEW,
+      whereTheTimeOfATypicalChangeGoes: times.route.map(({ name, hours }) => ({ part: name, time: formatDuration(hours) })),
       steps: times.steps.map(({ name, median, before, longestIn }) => ({
         waitingFor: name,
         median: formatDuration(median),
         medianInTheWeeksBefore: before === null ? TOO_FEW : formatDuration(before),
         changesWhereItIsTheLongest: longestIn,
       })),
-      byWeek: times.weeks.map(({ from, to, changes, median }) => ({
+      byWeek: weeksOf(times.trend).map(({ from, to, changes, median }) => ({
         from,
         to,
         changes,
         median: median === null ? TOO_FEW : formatDuration(median),
       })),
+      byTheDayWhenItWasReady: waitsOf(times.moments?.ready),
+      waitForAReleaseByTheHourOfTheMergeFromMondayToThursday: waitsOf(times.moments?.merged),
     },
   }
 }
