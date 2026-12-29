@@ -6,7 +6,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest'
 import { connect } from '../demo/network.mjs'
 import TimesPage from '../src/app/pulls/times/page.tsx'
 import { portalData } from '../src/lib/copilot/data.ts'
-import { ago, NOW, run, team } from './support/fixtures.ts'
+import { ago, mergesInto, NOW, run, suitesOf, team } from './support/fixtures.ts'
 import { search, serve, under, wordsOf } from './support/pages.tsx'
 
 beforeEach(() => {
@@ -59,18 +59,29 @@ const waiting = (number: number, approvedHours: number, over: object = {}) =>
 
 const NOTHING = { data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } }
 /** One release for each day, that lasts an hour. */
-const RUNS = {
-  workflow_runs: Array.from({ length: 70 }, (_, day) => run({ created_at: ago(day * DAY + 1), updated_at: ago(day * DAY) })),
+const RUNS = Array.from({ length: 70 }, (_, day) =>
+  run({ created_at: ago(day * DAY + 1), updated_at: ago(day * DAY), head_sha: `release${day}` }),
+)
+
+interface World {
+  merged?: Pulls
+  open?: Pulls
+  /** How many of the last releases are not in GitHub's list. */
+  lost?: number
+  fails?: (asked: string) => boolean
 }
 
 /** GitHub, with these pull requests in each repository. What it is not told to answer is the one of the demo. */
-async function github({ merged = {}, open = {}, fails = () => false }: { merged?: Pulls; open?: Pulls; fails?: (address: string) => boolean }) {
+async function github({ merged = {}, open = {}, lost = 0, fails = () => false }: World) {
   ;(globalThis as { __portalCache?: Map<string, unknown> }).__portalCache?.clear()
   await rm('.cache', { recursive: true, force: true })
   connect(NOW, (address: string, init?: RequestInit) => {
-    const q = init?.body ? (JSON.parse(String(init.body)) as { variables: { q?: string } }).variables.q : undefined
-    if (fails(q ?? address)) return new Response('', { status: 500 })
-    if (address.includes('/deploy.yml/') || address.includes('/deploy-on-merge.yml/')) return Response.json(RUNS)
+    const { query = '', variables = {} } = JSON.parse(String(init?.body ?? '{}')) as { query?: string; variables?: { q?: string } }
+    const { q } = variables
+    if (fails(q ?? (query || address))) return new Response('', { status: 500 })
+    if (address.includes('/deploy.yml/') || address.includes('/deploy-on-merge.yml/')) return Response.json({ workflow_runs: RUNS.slice(lost) })
+    if (query.includes('states:MERGED')) return Response.json(mergesInto(...RUNS))
+    if (query.includes('checkSuites(')) return Response.json(suitesOf(query, RUNS, 'deploy.yml', 'main'))
     const repo = q?.match(/repo:acme\/(\w+)/)?.[1]
     if (!q || !repo || !/is:merged|draft:false/.test(q) || q.includes('label:')) return null
     const [, from, to] = q.match(/merged:(\S+)\.\.(\S+)/) ?? []
@@ -190,6 +201,34 @@ test('what could not be read says so, and leaves the rest', async () => {
   )
   assert.match(rowsOf(partly)[0] ?? '', /^ShopNo data\. GitHub answered with an error/)
   assert.equal(groups(partly).length, 1)
+})
+
+test('a release that GitHub leaves out of its list does not make the changes look slower', async () => {
+  // The portal remembers what it learned of each list, so this one starts without a memory, as after a deploy.
+  vi.resetModules()
+  const { default: Page } = await import('../src/app/pulls/times/page.tsx')
+  const { serve: show } = await import('./support/pages.tsx')
+  const warn = vi.spyOn(console, 'warn')
+  const shop = weeks(4, 4)
+  const read = async (world: World) => {
+    await github({ merged: { shop }, ...world })
+    return rowsOf(await show(<Page {...search({ product: 'shop' })} />))[0]
+  }
+  // When the merges cannot be compared with the list, no time is better than a wrong one.
+  const failed = await read({ lost: 5, fails: (asked) => asked.includes('states:MERGED') })
+  assert.match(failed ?? '', /^ShopNo data\. GitHub answered with an error/)
+  assert.equal(await read({ lost: 5 }), 'Shop6 hMergeIn 22 of 22 changes6 hLast 7 days')
+  assert.match(String(warn.mock.lastCall?.[0]), /^GitHub left 5 of the runs of deploy\.yml/)
+})
+
+test('an old copy of the releases is told, because the times come from them', async () => {
+  const world = { merged: { shop: weeks(4, 4) } }
+  await pageOf(world, { product: 'shop' })
+  const { cached } = await import('../src/lib/cache.ts')
+  await cached('releases-shop', 0, () => Promise.reject(new Error('GitHub is limiting how often it can be asked.')), { force: true })
+  const page = await serve(<TimesPage {...search({ product: 'shop' })} />)
+  assert.match(wordsOf(page), /GitHub is limiting how often it can be asked\./)
+  assert.match(rowsOf(page)[0] ?? '', /^Shop6 h/)
 })
 
 test('the copilot is told when there are too few changes, and never invents a time', async () => {

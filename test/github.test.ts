@@ -3,7 +3,7 @@ import { beforeEach, test, vi } from 'vitest'
 import { connect } from '../demo/network.mjs'
 import { writeDisk } from '../src/lib/cache.ts'
 import { loadMergedPulls, loadOpenPulls, loadReleases } from '../src/lib/sources/github.ts'
-import { ago, NOW, run } from './support/fixtures.ts'
+import { ago, mergesInto, NOW, run } from './support/fixtures.ts'
 import { answerRoutes, zipAnswer } from './support/web.ts'
 
 vi.mock('../src/lib/tokens.ts', () => ({ githubToken: async () => 'token' }))
@@ -38,6 +38,7 @@ test('Shop: each deploy of main is a release, and an open release pauses the mer
   let pulls = [releasePull(12), releasePull(11, ago(30))]
   const changes = [commit('one', 4), commit('two', 3, { author: null }), commit('merge', 2, { parents: [1, 2] })]
   github({
+    graphql: () => mergesInto(failed, live),
     'deploy.yml': () => ({ workflow_runs: [failed, live] }),
     'pulls?state=all&base=main&head=acme:develop': () => pulls,
     'compare/aaaaaaa9999...develop': () => comparison(changes),
@@ -133,10 +134,11 @@ test('Finder: the deploy lock pauses the merges, and a long list of changes is o
   ]
   let lock = locks[0]
   const changes = Array.from({ length: 40 }, (_, index) => commit(`c${index}`, 50 - index))
-  answerRoutes({
-    'deploy-on-merge.yml': { workflow_runs: [run({ head_sha: 'ddddddd9999' })] },
+  github({
+    graphql: () => mergesInto(),
+    'deploy-on-merge.yml': () => ({ workflow_runs: [run({ head_sha: 'ddddddd9999' })] }),
     'commits/staging/status': () => ({ statuses: [{ context: 'ci', state: 'pending' }, lock] }),
-    'compare/ddddddd9999...staging': comparison(changes, 300),
+    'compare/ddddddd9999...staging': () => comparison(changes, 300),
   })
   const info = await loadReleases('finder')
   assert.deepEqual([info.waiting.total, info.waiting.changes.length, info.waiting.oldestAt], [300, 30, ago(50)])
@@ -263,6 +265,7 @@ test('without a release that worked, there is nothing to compare with', async ()
   vi.resetModules()
   const { loadReleases } = await import('../src/lib/sources/github.ts')
   github({
+    graphql: () => mergesInto(),
     'deploy.yml': () => ({ workflow_runs: [run({ conclusion: 'failure' })] }),
     'deploy-on-merge.yml': () => ({ workflow_runs: [] }),
     'pulls?state=all': () => [],

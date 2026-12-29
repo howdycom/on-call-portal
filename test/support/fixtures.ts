@@ -258,6 +258,15 @@ export const openPull = (over: Partial<OpenPull> = {}): OpenPull => ({
   ...over,
 })
 
+/** What GitHub answers when it is asked for the merges into a branch. */
+export const mergesInto = (...merges: { head_sha: string; created_at: string }[]) => ({
+  data: {
+    repository: {
+      pullRequests: { nodes: merges.map(({ head_sha, created_at }) => ({ mergedAt: created_at, mergeCommit: { oid: head_sha } })) },
+    },
+  },
+})
+
 let runs = 1000
 /** A finished run of a GitHub workflow that worked. */
 export const run = (over: Partial<WorkflowRun> = {}): WorkflowRun => ({
@@ -273,3 +282,25 @@ export const run = (over: Partial<WorkflowRun> = {}): WorkflowRun => ({
   actor: { login: 'ana' },
   ...over,
 })
+
+/** What GitHub answers when each commit is asked for its suites: the runs that it had, as if all were of one workflow and branch. */
+export function suitesOf(query: string, runs: WorkflowRun[], file: string, branch: string) {
+  const asked = [...query.matchAll(/(c\d+):object\(oid:"(\w+)"\)/g)].map(([, key, sha]) => [key, sha] as [string, string])
+  const suite = (item: WorkflowRun) => ({
+    status: item.status.toUpperCase(),
+    conclusion: item.conclusion?.toUpperCase() ?? null,
+    branch: { name: branch },
+    creator: item.actor,
+    workflowRun: {
+      databaseId: item.id,
+      event: item.event,
+      createdAt: item.created_at,
+      updatedAt: item.updated_at,
+      url: item.html_url,
+      displayTitle: item.display_title,
+      workflow: { resourcePath: `/acme/shop/actions/workflows/${file}` },
+    },
+  })
+  const nodesOf = (sha: string) => runs.filter(({ head_sha }) => head_sha === sha).map(suite)
+  return { data: { repository: Object.fromEntries(asked.map(([key, sha]) => [key, { checkSuites: { nodes: nodesOf(sha) } }])) } }
+}

@@ -14,6 +14,7 @@ import {
 import type { ReleaseSettings } from '../settings.ts'
 import type { ProductId, ReleaseStage } from '../types.ts'
 import { newestChecks, readChecks, type CheckNode } from './checks.ts'
+import { deployRuns } from './deploy-runs.ts'
 import {
   artifactJson,
   checkReason,
@@ -93,8 +94,8 @@ async function pullRequestFacts(product: ProductConfig, style: ReleaseSettings<'
       backports: `repo:${repo} is:pr is:open base:${mergeBranch} head:${backportBranch}`,
       withBackports: backportBranch !== null,
     }),
-    workflowRuns(repo, style.deployWorkflow, `branch=${productionBranch}&per_page=5`),
-    openingWorkflow ? workflowRuns(repo, openingWorkflow, 'per_page=5') : [],
+    deployRuns(repo, style.deployWorkflow, productionBranch),
+    openingWorkflow ? workflowRuns({ repo, file: openingWorkflow, limit: 5 }) : [],
   ])
   const pull = pulls.repository.pullRequests.nodes[0]
   const backport = pulls.search?.nodes.find((node) => node.headRefName.startsWith(String(backportBranch)))
@@ -190,7 +191,7 @@ async function isFrozen(repo: string, variable: string): Promise<boolean> {
 async function announcedFacts(repo: string, style: ReleaseSettings<'announced'>, now: number): Promise<AnnouncedFacts> {
   const [frozen, gates, published] = await Promise.all([
     isFrozen(repo, style.freezeVariable),
-    workflowRuns(repo, style.gateWorkflow, 'per_page=15'),
+    workflowRuns({ repo, file: style.gateWorkflow, limit: 15 }),
     get<{ published_at: string | null }[]>(`/repos/${repo}/releases?per_page=5`),
   ])
   const recent = await mapLimit(
@@ -227,7 +228,9 @@ async function announcedFacts(repo: string, style: ReleaseSettings<'announced'>,
   }))
   const quiet = quietRuns.find(({ jobs }) => jobs.some((job) => job.name === style.announceJob && job.conclusion === 'success'))
 
-  const deploys = approved ? await workflowRuns(repo, style.deployWorkflow, 'event=workflow_run&per_page=30') : []
+  const deploys = approved
+    ? await workflowRuns({ repo, file: style.deployWorkflow, limit: 30, filter: 'event=workflow_run' })
+    : []
   const deploy = deploys.find((run) => run.display_title === `Production release ${approved?.run.id}`)
   return {
     frozen,
@@ -263,7 +266,7 @@ const stateStatus = (repo: string, branch: string) =>
 
 async function directFacts({ repo, mergeBranch }: ProductConfig, style: ReleaseSettings<'direct'>): Promise<DirectFacts> {
   const [runs, status] = await Promise.all([
-    workflowRuns(repo, style.deployWorkflow, `branch=${mergeBranch}&per_page=30`),
+    deployRuns(repo, style.deployWorkflow, mergeBranch),
     stateStatus(repo, mergeBranch),
   ])
   const counted = runs.filter((run) => resultOf(run) !== 'cancelled')

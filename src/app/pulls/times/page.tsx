@@ -173,7 +173,7 @@ export default async function TimesPage({ searchParams }: { searchParams: Search
     }),
   )
   const now = Date.now()
-  const fresh = freshness(loaded.flatMap(({ merged, open }) => [merged, open]))
+  const fresh = freshness(loaded.flatMap(({ merged, open, releases }) => [merged, open, releases]))
   const stuck = loaded.flatMap(({ open }) => (open.state === 'ok' ? approvedOf(open.data, now).stuck : []))
   const unread = loaded.flatMap(({ product, open }) => (open.state === 'error' ? [{ ...product, error: open.error }] : []))
   const rows = loaded.map(({ product: { id, name }, merged, releases }) => {
