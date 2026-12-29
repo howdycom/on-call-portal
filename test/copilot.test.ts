@@ -464,17 +464,14 @@ test('what could not be read says so, and an old copy says from when it is', asy
     'Failed: End-to-end tests',
     'Needs to be read. Still running: End-to-end tests',
   ])
-  const { readyToProduction, approvedToMerged } = shop.howLongChangesTake
-  assert.deepEqual(readyToProduction.whereTheTimeGoes.map(({ step }: { step: string }) => step), [
-    'Until approved',
-    'Until approved again',
-    'Until merged',
-    'Until in production',
-  ])
-  assert.equal(approvedToMerged.comparedWithBefore, 'slower')
-  assert.match(approvedToMerged.medianByWeek[0].median, /h|min/)
-  const { total, approvedOverADayAgo, oldestApproval } = shop.approvedAndStillOpen
+  const { steps, byWeek, comparedWithBefore } = shop.howLongChangesTake.readyToProduction
+  assert.deepEqual(steps.map(({ waitingFor }: { waitingFor: string }) => waitingFor), ['First approval', 'Another approval', 'Merge', 'Release'])
+  assert.match(comparedWithBefore, /^(slower|faster|same)$/)
+  assert.match(steps[2].medianInTheWeeksBefore, /h|min/)
+  assert.match(byWeek.at(-1).median, /h|days/)
+  const { total, approvedOverADayAgo, whatToDo, oldestApproval } = shop.approvedAndStillOpen
   assert.ok(total >= approvedOverADayAgo && approvedOverADayAgo > 0)
+  assert.equal(whatToDo.at(-1).action, 'Nothing, the merge queue has it')
   assert.ok(oldestApproval[0].why && oldestApproval[0].approvedSince)
   assert.deepEqual([inTheLastDays.days, inTheLastDays.couldNotRepair, inTheLastDays.repaired - inTheLastDays.merged], [14, 3, 3])
   assert.ok(latestMerged.length > 0 && latestMerged.length <= 8)

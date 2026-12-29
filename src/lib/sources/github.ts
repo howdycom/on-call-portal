@@ -341,7 +341,7 @@ export async function loadOpenPulls(id: ProductId): Promise<OpenPull[]> {
       bot: isBot(node.author),
       readyAt: readyAt(node),
       ...classifyWaiting(signals),
-      approved: at ? { at, why: whyNotMerged(signals, labels, product.mergeQueue) } : null,
+      approved: at ? { at, ...whyNotMerged(signals, labels, product.mergeQueue) } : null,
     }
   })
 }

@@ -5,7 +5,6 @@ import example from '../config/example.json' with { type: 'json' }
 import { describeSchedule, formatAgo, formatDuration, formatPercent } from '../src/lib/format.ts'
 import {
   ageBuckets,
-  approvalToMerge,
   classifyWaiting,
   clusterReleases,
   distribution,
@@ -108,8 +107,7 @@ test('distribution handles empty, odd and even samples', () => {
   assert.equal(distribution(Array.from({ length: 10 }, (_, i) => i + 1))?.p90, 9)
 })
 
-test('the wait to merge counts from the approval, and a change is in production with the next release', () => {
-  assert.deepEqual(approvalToMerge([pull(), pull({ approvedAt: null })]), { median: 2, p90: 2, count: 1 })
+test('a change is in production with the next release', () => {
   const older = release({ id: 'older', codeCutAt: at(50), finishedAt: at(49) })
   assert.equal(productionTimes([older, release()])(pull()), at(2))
   // It was merged before the first release on record, so the one that took it out is not known.
@@ -150,13 +148,14 @@ test('an open pull request waits on exactly one side', () => {
 test('what is approved and still open says why, with the rules of the merge queue of its product', () => {
   const rules = parseSettings(example, 'example').products[0]?.mergeQueue as QueueSettings
   const ready = { reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', checks: 'SUCCESS' }
-  assert.equal(whyNotMerged({ ...ready, checks: 'FAILURE' }, ['ready to merge'], rules), 'Checks failing')
-  assert.equal(whyNotMerged(ready, ['ready to merge', 'Do not merge'], rules), 'Held by the label Do not merge')
-  assert.equal(whyNotMerged(ready, ['bug'], rules), 'Needs the label ready to merge')
-  assert.equal(whyNotMerged({ ...ready, checks: 'PENDING' }, ['Ready to merge'], rules), 'Checks running or held')
-  assert.equal(whyNotMerged(ready, ['ready to merge'], rules), 'In the merge queue')
-  assert.equal(whyNotMerged({ ...ready, checks: 'EXPECTED' }, [], null), 'Checks running or held')
-  assert.equal(whyNotMerged(ready, [], null), 'Can be merged')
+  assert.deepEqual(whyNotMerged({ ...ready, checks: 'FAILURE' }, ['ready to merge'], rules), { todo: 'checks', why: 'Checks failing' })
+  assert.deepEqual(whyNotMerged(ready, ['ready to merge', 'Do not merge'], rules), { todo: 'held', why: 'Held by the label Do not merge' })
+  assert.deepEqual(whyNotMerged(ready, ['bug'], rules), { todo: 'label', why: 'Needs the label ready to merge' })
+  assert.deepEqual(whyNotMerged({ ...ready, checks: 'PENDING' }, ['Ready to merge'], rules), { todo: 'held', why: 'Checks running or held' })
+  assert.deepEqual(whyNotMerged(ready, ['ready to merge'], rules), { todo: 'queued', why: 'In the merge queue' })
+  assert.deepEqual(whyNotMerged({ ...ready, checks: 'EXPECTED' }, [], null), { todo: 'held', why: 'Checks running or held' })
+  assert.deepEqual(whyNotMerged(ready, [], null), { todo: 'merge', why: 'Can be merged' })
+  assert.deepEqual(whyNotMerged({ ...ready, mergeable: 'CONFLICTING' }, [], null), { todo: 'conflict', why: 'Merge conflict' })
 })
 
 test('days are asked for together, up to a week and only when they follow each other', () => {

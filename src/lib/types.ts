@@ -133,6 +133,9 @@ export interface DatabaseHealth {
 
 export type Waiting = 'author' | 'review' | 'merge'
 
+/** What an approved pull request needs to be merged. Nobody has to do anything about the ones in the merge queue. */
+export type Todo = 'checks' | 'conflict' | 'label' | 'held' | 'merge' | 'queued'
+
 export interface OpenPull {
   product: ProductId
   number: number
@@ -144,7 +147,7 @@ export interface OpenPull {
   waiting: Waiting
   reason: string
   /** Since when a person has approved it, and why it is not merged yet. Null when it is not approved, or when it goes to another branch. */
-  approved: { at: string; why: string } | null
+  approved: { at: string; todo: Todo; why: string } | null
 }
 
 /** A pull request in a merge queue, with why it has that place or why it cannot go in. */

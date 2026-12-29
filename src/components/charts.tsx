@@ -9,7 +9,7 @@ import {
   plural,
 } from '../lib/format.ts'
 import { clusterReleases } from '../lib/pull-math.ts'
-import { STEP_LABEL, type Step, type TrendWeek } from '../lib/pull-times.ts'
+import type { Week } from '../lib/pull-times.ts'
 import { momentOf } from '../lib/zone.ts'
 import type { HourBucket, OpenPull, ProductId, Release, Waiting } from '../lib/types.ts'
 
@@ -230,93 +230,36 @@ export function Meter({ value, warnAt, label }: { value: number | null; warnAt: 
   )
 }
 
-/** A step that most changes skip has no median worth telling, so it says how many go through it. */
-const stepNote = ({ median, often }: Step) =>
-  median < 1 / 60 ? `In ${formatPercent(often)} of changes` : `Median ${formatDuration(median)}`
-
-/** One bar with all the hours of the changes, cut by what they were waiting for. */
-export function StepBar({ name, steps }: { name: string; steps: Step[] }) {
-  return (
-    <>
-      <div
-        className="steps-bar"
-        role="img"
-        aria-label={`${name}: ${steps.map((step) => `${STEP_LABEL[step.id].toLowerCase()} ${formatPercent(step.share)}`).join(', ')}`}
-      >
-        {steps.map((step) => (
-          <span
-            key={step.id}
-            className={`step-${step.id}`}
-            style={{ flexGrow: step.share }}
-            data-tip={`${formatPercent(step.share)} of the time`}
-            data-tip-label={`${STEP_LABEL[step.id]}. ${stepNote(step)}`}
-          />
-        ))}
-      </div>
-      <dl className="step-shares">
-        {steps.map((step) => (
-          <div key={step.id}>
-            <dt>
-              <i className={`swatch step-${step.id}`} />
-              {STEP_LABEL[step.id]}
-            </dt>
-            <dd>{formatPercent(step.share)}</dd>
-            <dd className="sub">{stepNote(step)}</dd>
-          </div>
-        ))}
-      </dl>
-    </>
-  )
-}
-
-const HOUR_STEPS = [0.25, 0.5, 1, 2, 4, 8, 12, 24, 48, 96, 168, 336]
-
-/** A round number of hours for the top of a chart. */
-export const hourCeiling = (hours: number) => HOUR_STEPS.find((step) => step >= hours) ?? hours
-
 const middayOf = (day: string) => `${day}T12:00:00Z`
 
-/** One point a week. Where a week has no point, the line stops and goes on after it. */
-export function WeekTrend({ name, weeks }: { name: string; weeks: TrendWeek[] }) {
-  const ceiling = hourCeiling(Math.max(...weeks.map((week) => week.median ?? 0)))
-  const spots = weeks.map((week, index) => ({
-    ...week,
-    label: `${formatDay(middayOf(week.from))} to ${formatDay(middayOf(week.to))}`,
+/** One point a week, with today at the end. Where a week has no point, the line stops and goes on after it. */
+export function WeekLine({ name, weeks }: { name: string; weeks: Week[] }) {
+  const peak = Math.max(1 / 60, ...weeks.map((week) => week.median ?? 0))
+  const spots = weeks.map(({ from, to, changes, median }, index) => ({
+    from,
+    label: `${formatDay(middayOf(from))} to ${formatDay(middayOf(to))}`,
+    changes: plural(changes, 'change'),
+    said: median === null ? 'Too few to tell' : formatDuration(median),
     left: ((index + 0.5) / weeks.length) * 100,
-    top: week.median === null ? null : 100 - (week.median / ceiling) * 100,
+    top: median === null ? null : 100 - (median / peak) * 100,
   }))
   const line = spots
     .flatMap(({ left, top }, index) => (top === null ? [] : [`${(spots[index - 1]?.top ?? null) === null ? 'M' : 'L'}${left} ${top}`]))
     .join('')
-  const told = spots.map(({ label, median }) => `${label}, ${median === null ? 'too few' : formatDuration(median)}`)
   return (
-    <figure>
-      <div className="trend-plot" role="img" aria-label={`${name}, median by week: ${told.join('; ')}`}>
-        <span className="trend-line" style={{ bottom: '100%' }}>
-          <em>{formatDuration(ceiling)}</em>
+    <div
+      className="week-line"
+      role="img"
+      aria-label={`${name}, typical change by week: ${spots.map(({ label, said }) => `${label}, ${said.toLowerCase()}`).join('; ')}`}
+    >
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <path d={line} vectorEffect="non-scaling-stroke" />
+      </svg>
+      {spots.map(({ from, label, changes, said, top }) => (
+        <span key={from} data-tip={said} data-tip-label={`${label}, ${changes}`}>
+          {top === null ? null : <i style={{ top: `${top}%` }} />}
         </span>
-        <span className="trend-line" style={{ bottom: '50%' }}>
-          <em>{formatDuration(ceiling / 2)}</em>
-        </span>
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <path d={line} vectorEffect="non-scaling-stroke" />
-        </svg>
-        <div className="trend-weeks">
-          {spots.map(({ from, label, median, merged, top }) => (
-            <span
-              key={from}
-              data-tip={median === null ? 'Too few to tell' : formatDuration(median)}
-              data-tip-label={`${label}, ${formatNumber(merged)} merged`}
-            >
-              {top === null ? null : <i style={{ top: `${top}%` }} />}
-            </span>
-          ))}
-        </div>
-      </div>
-      <div className="trend-axis" aria-hidden="true">
-        <span>{formatDay(middayOf((weeks[0] as TrendWeek).from))}</span>
-        <span>Today</span>
-      </div>
-    </figure>
+      ))}
+    </div>
   )
 }

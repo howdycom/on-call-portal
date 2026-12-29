@@ -1,6 +1,6 @@
 import { blockLabelOf } from './merge-queue.ts'
 import type { QueueSettings } from './settings.ts'
-import type { Distribution, MergedPull, OpenPull, Release, Waiting } from './types.ts'
+import type { Distribution, MergedPull, OpenPull, Release, Todo, Waiting } from './types.ts'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -14,11 +14,6 @@ export function distribution(values: number[]): Distribution | null {
   const p90 = sorted[Math.ceil(sorted.length * 0.9) - 1] as number
   return { median, p90, count: sorted.length }
 }
-
-const hoursBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / HOUR
-
-export const approvalToMerge = (pulls: MergedPull[]) =>
-  distribution(pulls.flatMap((pull) => (pull.approvedAt ? [Math.max(0, hoursBetween(pull.approvedAt, pull.mergedAt))] : [])))
 
 /**
  * Tells when a change reached production. A change ships with the first successful release whose code was cut after the merge.
@@ -57,17 +52,19 @@ export function classifyWaiting(signals: PullSignals): { waiting: Waiting; reaso
   return { waiting: 'review', reason: 'Needs review' }
 }
 
-/** Why a pull request that a person approved is still open. A product without a merge queue has no rules for it. */
-export function whyNotMerged(signals: PullSignals, labels: string[], rules: QueueSettings | null): string {
+/** Why a pull request that a person approved is still open, and what it needs. A product without a merge queue has no rules for it. */
+export function whyNotMerged(signals: PullSignals, labels: string[], rules: QueueSettings | null): { todo: Todo; why: string } {
   const { waiting, reason } = classifyWaiting(signals)
-  if (waiting === 'author') return reason
+  if (waiting === 'author') return { todo: signals.mergeable === 'CONFLICTING' ? 'conflict' : 'checks', why: reason }
   if (rules) {
     const block = blockLabelOf(labels, rules)
-    if (block) return `Held by the label ${block}`
-    if (!labels.some((name) => name.toLowerCase() === rules.readyLabel.toLowerCase())) return `Needs the label ${rules.readyLabel}`
+    if (block) return { todo: 'held', why: `Held by the label ${block}` }
+    if (!labels.some((name) => name.toLowerCase() === rules.readyLabel.toLowerCase())) {
+      return { todo: 'label', why: `Needs the label ${rules.readyLabel}` }
+    }
   }
-  if (isPending(signals.checks)) return 'Checks running or held'
-  return rules ? 'In the merge queue' : 'Can be merged'
+  if (isPending(signals.checks)) return { todo: 'held', why: 'Checks running or held' }
+  return rules ? { todo: 'queued', why: 'In the merge queue' } : { todo: 'merge', why: 'Can be merged' }
 }
 
 export const ageInDays = (pull: OpenPull, now: number) => (now - Date.parse(pull.readyAt)) / DAY
